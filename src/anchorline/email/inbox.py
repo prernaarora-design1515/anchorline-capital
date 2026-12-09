@@ -1,4 +1,9 @@
-"""Inbound mail sync: store every received message exactly once, with its sender-authentication verdict.
+"""Inbound mail sync: record every received message exactly once, with its sender-authentication verdict.
+
+Privacy (the system address may be a personal inbox): only mail whose From is the authorised squad
+address is stored in full (subject and text), whether or not it passes authentication, so spoofing
+attempts stay auditable. Every other message is recorded as metadata only: time, the sender's domain
+(the full address only for the squad's own domain), and "ignored". No subject, no text.
 
 This is the storage layer only. Reading instructions from mail (classification, policy changes,
 replies) is M6. Nothing here acts on message content.
@@ -63,9 +68,34 @@ class SyncReport:
     errors: list[str] = field(default_factory=list)
 
 
+SQUAD_DOMAIN = AUTHORISED_SENDER.rsplit("@", 1)[1]
+
+
+def _from_address(from_addr: str) -> str:
+    addrs = [a.lower().strip() for _, a in getaddresses([str(from_addr or "")]) if a]
+    return addrs[0] if len(addrs) == 1 else ""
+
+
+def keep_in_full(from_addr: str) -> bool:
+    """Only mail claiming to be from the authorised sender is stored with subject and text."""
+    return _from_address(from_addr) == AUTHORISED_SENDER
+
+
+def redacted_sender(from_addr: str) -> str:
+    addr = _from_address(from_addr)
+    if not addr or "@" not in addr:
+        return "(unparseable sender)"
+    domain = addr.rsplit("@", 1)[1]
+    return addr if domain == SQUAD_DOMAIN else f"*@{domain}"
+
+
 def _store(sf: sessionmaker, rep: SyncReport, *, key: str, received_at, from_addr: str, subject, text,
            authentication, transport_id: str | None) -> None:
     ok, reason = sender_check({"from": from_addr, "authentication": authentication})
+    full = keep_in_full(from_addr)
+    if not full:  # someone else's mail in this inbox: metadata only
+        from_addr, subject, text = redacted_sender(from_addr), None, None
+        authentication, transport_id = None, None
     with sf() as s:
         if s.scalar(select(EmailIn.id).where(EmailIn.message_id == key)) is not None:
             rep.duplicate += 1
@@ -79,7 +109,8 @@ def _store(sf: sessionmaker, rep: SyncReport, *, key: str, received_at, from_add
                                     default=str),
             authenticated=ok,
             body_text=(text or "")[:BODY_CHARS] or None,
-            outcome="stored; instruction handling is M6",
+            outcome=("stored; instruction handling is M6" if full
+                     else f"ignored: {reason}; subject and text not stored (privacy)"),
         ))
         s.commit()
     rep.new += 1

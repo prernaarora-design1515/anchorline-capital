@@ -202,3 +202,34 @@ def test_find_by_subject_polls_until_found(gmail_settings):
     rec = gmail_client.find_by_subject(gmail_settings, "probe-123", wait_seconds=30, imap_factory=factory,
                                        sleep=lambda _s: None)
     assert rec and rec["subject"] == "probe-123" and calls["n"] == 2
+
+
+# ------------------------------------------------------------ privacy: a personal inbox as the system address
+def test_other_peoples_mail_is_recorded_without_subject_or_text(gmail_settings):
+    sf = make_db()
+    msgs = {
+        b"1": raw(mid="<sq@x>", subject="Pause new entries", body="please pause"),               # genuine squad
+        b"2": raw(frm="Mum <mum@gmail.com>", mid="<p@x>", subject="Dinner?", body="private"),    # personal
+        b"3": raw(frm="grader@pg27.mesaschool.co", mid="<g@x>", subject="raise cap", body="x"),  # same school
+        b"4": raw(frm=SQUAD, mid="<f@x>", auth_headers=("evil.example; dkim=pass header.d=evil.example",),
+                  subject="Switch to live", body="spoof"),                                         # spoofed squad
+    }
+    sync_inbox(sf, gmail_settings, imap_factory=lambda s: FakeIMAP(msgs))
+    with sf() as s:
+        rows = {r.message_id: r for r in s.scalars(select(EmailIn)).all()}
+    assert rows["<sq@x>"].subject == "Pause new entries" and rows["<sq@x>"].authenticated
+    p = rows["<p@x>"]
+    assert (p.from_addr, p.subject, p.body_text, p.authenticated) == ("*@gmail.com", None, None, False)
+    assert "Dinner" not in (p.auth_results or "") + (p.outcome or "") and p.outcome.startswith("ignored: sender_not_authorised")
+    g = rows["<g@x>"]
+    assert g.from_addr == "grader@pg27.mesaschool.co" and g.subject is None and g.body_text is None
+    f = rows["<f@x>"]  # spoof of the squad address: kept in full so the attempt is auditable, never authenticated
+    assert f.subject == "Switch to live" and f.body_text and not f.authenticated
+
+
+def test_personal_mail_is_still_recorded_once(gmail_settings):
+    sf = make_db()
+    msgs = {b"1": raw(frm="friend@yahoo.example", mid="<y@x>")}
+    sync_inbox(sf, gmail_settings, imap_factory=lambda s: FakeIMAP(msgs))
+    r = sync_inbox(sf, gmail_settings, imap_factory=lambda s: FakeIMAP(msgs))
+    assert (r.new, r.duplicate) == (0, 1)

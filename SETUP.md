@@ -93,13 +93,17 @@ verified; without one it can only email your own Resend account. Buying a domain
 Gmail sends and receives from one address for free. The Resend code stays in the project
 (`MAIL_TRANSPORT=resend`) for anyone who has a domain.
 
-1. Create a **new, dedicated** Gmail account for the system (e.g. `yourproject.bot@gmail.com`).
-   This becomes the system address on the submission form and must not change afterwards.
+1. Choose the system's Gmail account: a new one, or your own existing personal Gmail (decided
+   2026-12-09: your own account is fine). It becomes the system address on the submission form and
+   must not change afterwards. If it is your own inbox: only mail from `squad_1@pg27.mesaschool.co`
+   is stored in full; every other message is recorded as time + sender domain + "ignored", with no
+   subject or text. The worker reads without marking anything as read.
 2. Turn on **2-Step Verification** for that account (Google Account > Security).
 3. Create an **app password** at https://myaccount.google.com/apppasswords. Google shows 16 characters once.
 4. In `.env`: `MAIL_TRANSPORT=gmail`, `MAIL_ADDRESS=<the new Gmail address>`,
    `GMAIL_APP_PASSWORD=<the 16 characters>`, `REPORT_RECIPIENTS=<your own address for now>`.
-5. Verify: `anchorline mail-check` (sends to itself, reads it back over IMAP), then
+5. Verify (if `anchorline.exe` is blocked by Windows Smart App Control, use
+   `.venv\Scripts\python.exe -m anchorline.cli <command>` instead): `anchorline mail-check` (sends to itself, reads it back over IMAP), then
    `anchorline inbox-sync` twice (second run shows `new=0`).
 6. Sender authentication test: from your `@pg27.mesaschool.co` address, send any email to the system
    address, then run `anchorline inbox-sync`. It shows whether Gmail's receiving server reported
