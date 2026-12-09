@@ -92,48 +92,15 @@ def signals(
         typer.echo(format_run(sf, rep, guard))
         return
 
-    from datetime import timedelta
-
-    from anchorline.broker.alpaca import BrokerReader, build_trading_client
-    from anchorline.news.http import Fetcher
-    from anchorline.signals.llm import GeminiClient
-    from anchorline.signals.market import AlpacaMarketData
-    from anchorline.signals.pipeline import SignalParams, run_signals
-    from anchorline.signals.quota import QuotaGuard
+    from anchorline.ops.signals_live import run_live_signals
     from anchorline.signals.report import format_run
-    from anchorline.signals.rules import window_reason
-    from anchorline.timeutil import ensure_utc, utcnow
 
     s = _settings("signals")
     if s.llm_daily_budget_usd > 0:
         typer.echo("WARNING: LLM_DAILY_BUDGET_USD > 0 allows paid Gemini usage; the zero-spend policy expects 0.", err=True)
     sf = _session_factory(s)
-    now = utcnow()
-    broker = BrokerReader(build_trading_client(s), attempts=s.http_retry_attempts)
-    holdings = {p.symbol for p in broker.positions()}
-    open_buys = broker.open_buy_symbols()
-    today = [d for d in broker.calendar(now.date() - timedelta(days=7), now.date() + timedelta(days=1))]
-    session = next((d for d in today if d.date == now.date()), None)
-    prev = [d for d in today if d.date < now.date()]
-    from zoneinfo import ZoneInfo
-
-    et = ZoneInfo("America/New_York")
-    so = session.open.replace(tzinfo=et) if session and session.open.tzinfo is None else (session.open if session else None)
-    sc = session.close.replace(tzinfo=et) if session and session.close.tzinfo is None else (session.close if session else None)
-    pc = None
-    if prev:
-        pcl = prev[-1].close
-        pc = ensure_utc(pcl.replace(tzinfo=et) if pcl.tzinfo is None else pcl)
-    why = window_reason(now, so, sc, trading_start_date=s.trading_start_date, environment=s.environment,
-                        kill_switch=s.kill_switch, final_day=__import__("datetime").date(2026, 12, 18))
-    mode = "replay" if replay_hours else "live"
-    params = SignalParams(lookback_hours=replay_hours or 24, freshness_hours=replay_hours or 4)
-    fetcher = Fetcher(user_agent=s.edgar_user_agent, timeout=s.http_timeout_seconds, attempts=s.http_retry_attempts)
-    guard = QuotaGuard(sf, s)
-    rep = run_signals(sf, s, GeminiClient(s.gemini_api_key.get_secret_value()), AlpacaMarketData(s, fetcher),
-                      now=now, mode=mode, params=params, holdings=holdings, open_orders=open_buys,
-                      window_reason=why, prev_close=pc, guard=guard)
-    if mode == "live" and why:
+    rep, guard, why = run_live_signals(sf, s, replay_hours=replay_hours)
+    if not replay_hours and why:
         typer.echo(f"Entry window closed ({why}): candidates counted, no LLM calls made.")
     typer.echo(format_run(sf, rep, guard))
 
@@ -210,6 +177,52 @@ def policy() -> None:
 
 
 @cli.command()
+def supervise(
+    stall_after: float = typer.Option(300, help="Restart the worker if its heartbeat is older than this (seconds)."),
+) -> None:
+    """Watchdog: run the worker, restart it on exit or stall, email REPORT_RECIPIENTS once per hour per reason."""
+    import sys
+    from pathlib import Path
+
+    from anchorline.email.notify import notify_operator
+    from anchorline.log import configure_logging
+    from anchorline.scheduler.watchdog import supervise as run_supervise
+
+    s = _settings()
+    configure_logging(s.log_level)
+    sf = _session_factory(s)
+
+    def notify(key: str, subject: str, body: str) -> None:
+        notify_operator(sf, s, key=key, subject=subject, body=body)
+
+    hb = Path("var") / "worker.heartbeat"
+    raise typer.Exit(run_supervise([sys.executable, "-m", "anchorline.cli", "worker"], heartbeat_file=hb,
+                                   notify=notify, stall_after=stall_after))
+
+
+@cli.command("job-runs")
+def job_runs(hours: float = typer.Option(24, help="Show runs started in the last N hours.")) -> None:
+    """What the scheduler did: every job run with its status, attempts and summary (times in UTC/IST/ET)."""
+    import json
+    from datetime import timedelta
+
+    from anchorline.scheduler.loop import recent_runs
+    from anchorline.timeutil import ensure_utc, fmt_triple, utcnow
+
+    s = _settings("ingest")
+    rows = recent_runs(_session_factory(s), utcnow() - timedelta(hours=hours))
+    if not rows:
+        typer.echo("No job runs in that period.")
+    for r in rows:
+        t = fmt_triple(ensure_utc(r.started_at))
+        d = dict(r.details or {})
+        summary = json.dumps({k: v for k, v in d.items() if k not in ("events",)}, default=str)[:300]
+        typer.echo(f"{t['ist']} | {t['et']} | {r.job_name:<11} {r.status:<8} {r.run_key}  {summary}")
+        if r.error:
+            typer.echo(f"    error: {r.error[:300]}")
+
+
+@cli.command()
 def migrate() -> None:
     """Apply database migrations (needs DATABASE_URL, read/write, direct host)."""
     from pathlib import Path
@@ -226,8 +239,8 @@ def migrate() -> None:
 
 
 @cli.command()
-def worker(interval: float = typer.Option(60.0, help="Heartbeat interval in seconds.")) -> None:
-    """Run the always-on worker."""
+def worker(interval: float = typer.Option(20.0, help="Seconds between scheduler ticks.")) -> None:
+    """Run the always-on worker: scheduler ticks (ingest, signals, execute, inbox, after-close) on the PAPER account."""
     from anchorline.log import configure_logging
     from anchorline.scheduler.worker import run_worker
 

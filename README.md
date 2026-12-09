@@ -34,7 +34,7 @@ src/anchorline/
   broker/        Alpaca access (M0: read-only, no order methods)
   email/         Resend REST client (send, list received, retrieve received)
   doctor.py      connection checks
-  scheduler/     worker process (M0: heartbeat)
+  scheduler/     M4 worker: calendar phases, idempotent job runs, pacing, watchdog
   web/           dashboard app
   news/          M1 ingestion: sources/, feeds, timeparse, tickers, eligibility, dedup, ingest
   signals/       M2 funnel: rules, Gemini triage/decision (free tier), market context, score, proposals
@@ -148,6 +148,16 @@ anchorline execute --demo           # offline: scripted model, fake prices, FAKE
 anchorline execute                  # one live cycle on the PAPER account (reconcile, exits, risk, entries)
 anchorline policy                   # the risk limits in force
 anchorline configure-account        # read no_shorting / margin; --apply sets them (ask first)
+```
+
+## Scheduler (M4)
+
+Details: [docs/M4_SCHEDULER.md](docs/M4_SCHEDULER.md). On the PC, see SETUP.md section 5.
+
+```
+anchorline worker                   # the scheduler loop (ingest, signals, execute, inbox, after-close)
+anchorline supervise                # watchdog: runs the worker, restarts it on crash/stall, emails you
+anchorline job-runs --hours 24      # what it did, with IST and ET times
 ```
 
 ## News sources (M1)

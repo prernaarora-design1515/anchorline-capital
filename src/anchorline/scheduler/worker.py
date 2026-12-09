@@ -1,6 +1,7 @@
-"""The always-on worker process.
+"""The always-on worker process: paper guard, single-instance lock, heartbeat, and (M4) the scheduler.
 
-M0 scope: paper guard, single-instance lock, heartbeat. The trading cycle arrives in M4.
+`anchorline worker` runs this loop. `anchorline supervise` (scheduler/watchdog.py) runs the worker as a
+child process and restarts it if it exits or its heartbeat file goes stale.
 """
 
 from __future__ import annotations
@@ -57,9 +58,20 @@ def beat(session_factory: Any, component: str = "worker", details: dict | None =
         s.commit()
 
 
-def run_worker(settings: WorkerSettings, *, interval_seconds: float = 60, stop: threading.Event | None = None) -> None:
+EXIT_UNHEALTHY = 3
+
+
+def run_worker(settings: WorkerSettings, *, interval_seconds: float = 20, stop: threading.Event | None = None,
+               live: Any = None, heartbeat_file: Any = None) -> None:
+    import os
+    import socket
+    from pathlib import Path
+
     from anchorline import __version__
     from anchorline.db.engine import make_engine, make_session_factory
+    from anchorline.email.notify import notify_operator
+    from anchorline.scheduler.loop import Scheduler, WorkerUnhealthy
+    from anchorline.scheduler.plan import ORDER
 
     assert_paper(settings.alpaca_base_url, paper_flag=True)
     engine = make_engine(settings.sqlalchemy_url)
@@ -78,30 +90,46 @@ def run_worker(settings: WorkerSettings, *, interval_seconds: float = 60, stop: 
         except ValueError:  # not in main thread (tests)
             pass
 
+    if live is None:
+        from anchorline.scheduler.live_jobs import LiveJobs
+
+        live = LiveJobs(session_factory, settings)
     started = utcnow().isoformat()
+    sched = Scheduler(
+        session_factory, {n: getattr(live, n) for n in ORDER if hasattr(live, n)},
+        sessions=live.sessions, now=utcnow, after_close=getattr(live, "after_close", None),
+        holder=f"{socket.gethostname()}-{os.getpid()}",
+        heartbeat_file=Path(heartbeat_file) if heartbeat_file else Path("var") / "worker.heartbeat",
+        beat_details={"version": __version__, "environment": settings.environment, "dry_run": settings.dry_run,
+                      "kill_switch": settings.kill_switch, "started_at": started},
+    )
     log.info("worker_started", environment=settings.environment, dry_run=settings.dry_run, version=__version__)
-    errors = 0
+    code = 0
     try:
         while not stop.is_set():
             try:
-                beat(
-                    session_factory,
-                    details={
-                        "version": __version__,
-                        "environment": settings.environment,
-                        "dry_run": settings.dry_run,
-                        "kill_switch": settings.kill_switch,
-                        "started_at": started,
-                    },
-                )
-                errors = 0
-                log.info("heartbeat")
-            except Exception as e:  # noqa: BLE001 - keep running; watchdog arrives in M4
-                errors += 1
-                log.error("heartbeat_failed", error=type(e).__name__, detail=str(e)[:300], consecutive=errors)
+                rep = sched.tick()
+                log.info("tick", phase=rep.phase, standby=rep.standby,
+                         ran={o.name: o.status for o in rep.outcomes if o.status != "done_before"})
+            except WorkerUnhealthy as e:
+                log.error("worker_unhealthy", error=str(e))
+                notify_operator(session_factory, settings, key=f"unhealthy:{utcnow():%Y-%m-%dT%H}",
+                                subject="worker unhealthy, restarting",
+                                body=f"The worker stopped itself after repeated job failures and will be restarted "
+                                     f"by the watchdog.\n\n{e}\n\nCheck job_runs for details.")
+                code = EXIT_UNHEALTHY
+                break
+            except Exception as e:  # noqa: BLE001 - e.g. database briefly unreachable; next tick retries
+                log.error("tick_failed", error=type(e).__name__, detail=str(e)[:300])
             stop.wait(interval_seconds)
     finally:
+        try:
+            sched.release()
+        except Exception:  # noqa: BLE001
+            pass
         if lock_conn is not None:
             lock_conn.close()
         engine.dispose()
-        log.info("worker_stopped")
+        log.info("worker_stopped", exit_code=code)
+    if code:
+        raise SystemExit(code)

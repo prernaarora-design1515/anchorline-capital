@@ -264,6 +264,15 @@ def test_time_exit_on_third_session_cancels_legs_then_sells():
     assert not orders(w, status="rejected"), "no 'insufficient qty' rejects"
 
 
+def test_planned_one_day_hold_exits_same_session():
+    w = World()
+    open_acme(w, planned=1)
+    assert w.trades()[0].planned_exit_date == date(2026, 12, 15)
+    w.clock.set_et(date(2026, 12, 15), 15, 1)
+    w.cycle(2)
+    assert w.trades()[0].exit_reason == "planned" and w.broker.qty == {}
+
+
 def test_final_day_flatten():
     w = World()
     w.clock.set_et(date(2026, 12, 17), 11, 0)

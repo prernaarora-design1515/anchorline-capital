@@ -1,5 +1,29 @@
 # Progress
 
+## M4: Autonomous scheduler - 2026-12-09 (mock-tested; deployment blocked by credentials)
+
+Design: [docs/M4_SCHEDULER.md](docs/M4_SCHEDULER.md).
+
+| Item | Status |
+|---|---|
+| Calendar-driven phases (premarket, opening wait, session, closing, after close, overnight/holidays) | **mock-tested** |
+| Jobs idempotent per time bucket, recorded in `job_runs` (attempts, errors, summary), retry then give up | **mock-tested** |
+| Crash left a job `running` -> taken over and marked `recovered_from_crash` | **mock-tested** |
+| No overlap: scheduler lease (second worker stands by) + advisory lock + trading lease | **mock-tested** (SQLite); the advisory lock is Postgres-only, **blocked by credentials** (Neon) |
+| Restart catch-up: overdue exit closed at next open (`time_overdue`); missed after-close caught up | **mock-tested** with the fake broker |
+| Calendar outage: exits keep running, no new decisions | **mock-tested** |
+| Planned holding (1-3 sessions) exits; final-day entries must exit same day | **mock-tested** |
+| Pacing report towards 20 trades; never lowers the threshold or forces trades | **mock-tested** |
+| Watchdog: restart on crash / stalled heartbeat, backoff, operator email once per hour | **mock-tested** (fake processes, and real child processes) |
+| Worker exits (code 3) after repeated failing ticks, operator emailed | **mock-tested** |
+| Windows auto-start task + keep-awake | script written (`scripts/windows/install-worker-task.ps1`), **not run**: it registers a task on your PC, so you run it |
+| Deploy and run against the development account tonight; survive a forced restart | **blocked by credentials** (Alpaca paper keys, Gemini key, Neon DIRECT URL, Gmail app password, REPORT_RECIPIENTS) |
+| Paid-only items | none (the worker runs on your PC) |
+
+Evidence: `pytest` 384 passed; secret scan 0 findings. Also fixed: the live `signals` command used the
+UTC date to find today's session (wrong between 19:00 and 24:00 ET) and a hard-coded final day; it now
+uses the US Eastern date and the policy's final day.
+
 ## M3: Risk engine and execution - 2026-12-09 (mock-tested; live blocked by credentials)
 
 Design and the reasoning behind each limit: [docs/M3_RISK.md](docs/M3_RISK.md). No live order has been placed.

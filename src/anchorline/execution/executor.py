@@ -288,7 +288,7 @@ class Executor:
             return
         filled = bo.filled_qty
         if bo.status == "filled":
-            self._opened(s, t, bo, sessions)
+            self._opened(s, t, bo, sessions, pol)
             return
         age = (self.now - ensure_utc(entry.submitted_at or entry.updated_at)).total_seconds() / 60
         if bo.is_open and age >= pol.entry_ttl_min:
@@ -297,17 +297,21 @@ class Executor:
             bo = self._sync(s, entry) or bo
         if not bo.is_open:
             if filled > 0:
-                self._opened(s, t, bo, sessions)  # partial fill: legs never activated -> protect next step
+                self._opened(s, t, bo, sessions, pol)  # partial fill: legs never activated -> protect next step
                 self.rep.ev(f"{t.ticker}: partial entry {filled}/{bo.qty}; protecting the filled shares")
             else:
                 t.status, t.exit_reason = "cancelled", f"entry_{bo.status}"
 
-    def _opened(self, s, t: Trade, bo: BrokerOrder, sessions) -> None:
+    def _opened(self, s, t: Trade, bo: BrokerOrder, sessions, pol: Policy) -> None:
         t.status, t.entry_qty, t.current_qty = "open", bo.filled_qty, bo.filled_qty
         t.entry_avg_price, t.entered_at = bo.filled_avg_price, bo.filled_at or self.now
         t.entry_session_date = self.now.astimezone(ET).date()
         t.exit_deadline_session = deadline_session(sessions, t.entry_session_date, 3)
-        t.planned_exit_date = t.exit_deadline_session
+        d = s.get(Decision, t.decision_id)
+        planned = max(1, min(3, (d.planned_holding_days if d else None) or 3))
+        if t.entry_session_date >= pol.final_day:  # last day: an entry must be closable that same day
+            planned = 1
+        t.planned_exit_date = deadline_session(sessions, t.entry_session_date, planned)
         self.rep.counts["entries_filled"] += 1
 
     def _working_protection(self, s, t) -> list[Order]:
@@ -363,6 +367,9 @@ class Executor:
             return "time_overdue"
         if t.exit_deadline_session and et.date() == t.exit_deadline_session and et.time() >= pol.time_exit_start_et:
             return "time"
+        # Planned holding (1-3 sessions, from the decision) ends earlier than the hard 3-session deadline.
+        if t.planned_exit_date and et.date() >= t.planned_exit_date and et.time() >= pol.time_exit_start_et:
+            return "planned"
         return None
 
     def _m_open(self, s, t: Trade, pol, acct, positions, sessions) -> None:

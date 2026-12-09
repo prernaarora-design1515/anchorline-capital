@@ -120,8 +120,22 @@ about 500 messages a day; we send a few.
 | Database | Neon free | Shared by both. |
 
 The worker must run during the US session, 20:00-02:30 IST, every trading day from 14 to 18 Dec.
-That means the PC stays on, plugged in, connected, and does not sleep. Automatic restart on reboot
-or crash is set up in M4/M8.
+That means the PC stays on, plugged in, connected, and does not sleep.
+
+**Run the worker on the PC (M4).** Once `anchorline check-env --require worker` says ready:
+
+1. `.venv\Scripts\anchorline migrate`
+2. Register the auto-start task (once; runs as your user, no admin):
+   `powershell -ExecutionPolicy Bypass -File scripts\windows\install-worker-task.ps1`
+3. Start it now: `Start-ScheduledTask -TaskName "Anchorline Worker"`
+4. Check it: `.venv\Scripts\anchorline job-runs --hours 2` and the log `var\worker.log`.
+
+The task starts `anchorline supervise` at logon and restarts it if it stops. The watchdog restarts the
+worker if it crashes or its heartbeat stalls, emails REPORT_RECIPIENTS (at most once per hour per reason),
+and asks Windows not to sleep while it runs. It cannot survive a power cut, a forced Windows Update
+reboot before you log in again, or a lid-close sleep: keep the laptop plugged in, set "When I close
+the lid" to "Do nothing" (or keep it open), and pause Windows Update for 14-18 Dec. Open positions keep
+their stop orders at Alpaca while the PC is down; the worker catches up on restart.
 
 GitHub Actions is **not** reliable enough to be the worker: scheduled runs can be delayed or dropped
 under load, the shortest interval is 5 minutes, and a private repo gets 2,000 free minutes a month.

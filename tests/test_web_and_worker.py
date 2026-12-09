@@ -96,7 +96,13 @@ def test_run_worker_beats_and_stops(settings, tmp_path):
     settings = settings.model_copy(update={"database_url": type(settings.database_url)(f"sqlite:///{db}")})
     Base.metadata.create_all(create_engine(f"sqlite:///{db}"))
     stop = threading.Event()
-    t = threading.Thread(target=run_worker, args=(settings,), kwargs={"interval_seconds": 0.05, "stop": stop})
+    class NoJobs:  # no network in tests: a market calendar with no sessions, no jobs
+        def sessions(self, a, b):
+            return []
+
+    hb = tmp_path / "hb.txt"
+    t = threading.Thread(target=run_worker, args=(settings,), kwargs={"interval_seconds": 0.05, "stop": stop,
+                                                                     "live": NoJobs(), "heartbeat_file": hb})
     t.start()
     import time
 
@@ -105,5 +111,6 @@ def test_run_worker_beats_and_stops(settings, tmp_path):
     t.join(5)
     assert not t.is_alive()
     with sessionmaker(bind=create_engine(f"sqlite:///{db}"))() as s:
-        hb = s.get(Heartbeat, "worker")
-        assert hb is not None and hb.details["dry_run"] is True
+        beat_row = s.get(Heartbeat, "worker")
+        assert beat_row is not None and beat_row.details["dry_run"] is True and beat_row.details["phase"] == "overnight"
+    assert hb.read_text(encoding="utf-8")

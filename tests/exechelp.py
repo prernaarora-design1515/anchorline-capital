@@ -67,7 +67,7 @@ class World:
             s.commit()
 
     def propose(self, sym: str = "ACME", *, score=0.66, ref=100.0, sl=4.0, tp=8.0, age_min=2, mode="live",
-                sector="Manufacturing", with_news=True, **inst) -> int:
+                sector="Manufacturing", with_news=True, planned=3, **inst) -> int:
         if sym not in self.broker.prices:
             self.broker.prices[sym] = Decimal(str(ref))
         self.instrument(sym, sector=sector, **inst)
@@ -84,7 +84,7 @@ class World:
             d = Decision(created_at=self.clock() - timedelta(minutes=age_min), ticker=sym, stage="decision",
                          action="buy", status="proposed", reason="score ok", score=Decimal(str(score)),
                          conviction=Decimal("0.7"), thesis="Beat and raise should drive follow-through for two sessions.",
-                         invalidation="Closes below the pre-news price.", planned_holding_days=2,
+                         invalidation="Closes below the pre-news price.", planned_holding_days=planned,
                          reference_price=Decimal(str(ref)), stop_loss_pct=Decimal(str(sl)),
                          take_profit_pct=Decimal(str(tp)), news_item_ids={"ids": ids}, mode=mode,
                          dedup_group=f"g-{sym}-{age_min}-{score}")
