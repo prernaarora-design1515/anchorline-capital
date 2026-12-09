@@ -169,3 +169,28 @@ def test_gemini_check_reports_model_ids(settings):
     results = {r.name: r for r in run_doctor(settings, deps)}
     assert settings.gemini_model_triage in results["gemini"].detail
     assert settings.gemini_model_decision in results["gemini"].detail
+
+
+def test_broker_reader_positions_and_open_buys_only_read():
+    from types import SimpleNamespace
+
+    from anchorline.broker.alpaca import BrokerReader
+
+    class Client:
+        def __init__(self):
+            self.calls = []
+
+        def get_all_positions(self):
+            self.calls.append("get_all_positions")
+            return [SimpleNamespace(symbol="ACME")]
+
+        def get_orders(self, filter=None):
+            self.calls.append(("get_orders", str(filter.status)))
+            return [SimpleNamespace(symbol="BETA", side=SimpleNamespace(value="buy")),
+                    SimpleNamespace(symbol="ACME", side=SimpleNamespace(value="sell"))]
+
+    c = Client()
+    r = BrokerReader(c, attempts=1)
+    assert {p.symbol for p in r.positions()} == {"ACME"}
+    assert r.open_buy_symbols() == {"BETA"}
+    assert c.calls[0] == "get_all_positions" and c.calls[1][0] == "get_orders" and "open" in c.calls[1][1].lower()

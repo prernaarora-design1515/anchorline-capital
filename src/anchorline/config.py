@@ -51,7 +51,8 @@ def to_sqlalchemy_url(url: str) -> str:
     return url
 
 
-_COMMON = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+# env_ignore_empty: a blank `KEY=` line counts as NOT set, so a required secret cannot be satisfied by "".
+_COMMON = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True)
 
 
 class WebSettings(BaseSettings):
@@ -166,8 +167,8 @@ class MailSettings(MailConfig):
         return to_sqlalchemy_url(self.database_url.get_secret_value())
 
 
-class WorkerSettings(IngestSettings, MailConfig):
-    """Everything the always-on worker needs. Broker keys become mandatory here."""
+class SignalSettings(IngestSettings):
+    """What the M2 signal funnel needs: news DB, Alpaca (prices, holdings), Gemini. No mailbox."""
 
     alpaca_api_key_id: SecretStr
     alpaca_api_secret_key: SecretStr
@@ -197,11 +198,16 @@ class WorkerSettings(IngestSettings, MailConfig):
     # new entries; it never stops exits (exits make no LLM call).
     llm_daily_budget_usd: float = 0.0
 
+    kill_switch: bool = False
+    trading_start_date: date = date(2026, 12, 14)
+
+
+class WorkerSettings(SignalSettings, MailConfig):
+    """Everything the always-on worker needs: signal settings plus the mailbox and order switches."""
+
     report_recipients: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     dry_run: bool = True
-    kill_switch: bool = False
-    trading_start_date: date = date(2026, 12, 14)
 
     @field_validator("report_recipients", mode="before")
     @classmethod

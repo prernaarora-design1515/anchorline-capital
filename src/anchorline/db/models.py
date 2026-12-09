@@ -157,10 +157,27 @@ class PolicyVersion(Base):
     note: Mapped[str | None] = mapped_column(Text)
 
 
+class SignalRun(Base):
+    """One pass of the M2 funnel: counts per stage, LLM calls, errors."""
+
+    __tablename__ = "signal_runs"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    finished_at: Mapped[datetime | None]
+    mode: Mapped[str] = mapped_column(String(8), default="live")  # live | replay
+    ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    counts: Mapped[dict[str, Any] | None]
+    error: Mapped[str | None] = mapped_column(Text)
+
+
 class Decision(Base):
-    """Every proposal, including skips and risk rejections, with its reason."""
+    """Every proposal, including skips and risk rejections, with its reason.
+
+    Exactly one row per (ticker, story group, mode): a restart or re-poll never re-decides a story.
+    """
 
     __tablename__ = "decisions"
+    __table_args__ = (UniqueConstraint("ticker", "dedup_group", "mode", name="uq_decision_candidate"),)
     id: Mapped[int] = mapped_column(PK, primary_key=True)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     ticker: Mapped[str | None] = mapped_column(String(16), index=True)
@@ -179,6 +196,23 @@ class Decision(Base):
     news_item_ids: Mapped[dict[str, Any]] = mapped_column(default=dict)  # {"ids": [...]}
     policy_version_id: Mapped[int | None] = mapped_column(ForeignKey("policy_versions.id"))
     payload: Mapped[dict[str, Any] | None]
+    # M2 (migration 0003)
+    mode: Mapped[str] = mapped_column(String(8), default="live")  # live | replay (replay never trades)
+    dedup_group: Mapped[str | None] = mapped_column(String(64), index=True)
+    stage_detail: Mapped[dict[str, Any] | None]  # triage output
+    market_context: Mapped[dict[str, Any] | None]
+    components: Mapped[dict[str, Any] | None]  # every score factor + threshold
+    reference_price: Mapped[Decimal | None] = mapped_column(Money)
+    stop_loss_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4))
+    take_profit_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4))
+    catalyst: Mapped[str | None] = mapped_column(String(32))
+    priced_in: Mapped[str | None] = mapped_column(String(8))
+    conflicts: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(String(64))
+    prompt_version: Mapped[str | None] = mapped_column(String(16))
+    llm_raw: Mapped[str | None] = mapped_column(Text)
+    validation_error: Mapped[str | None] = mapped_column(Text)
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("signal_runs.id"))
 
 
 class Trade(Base):
@@ -291,6 +325,14 @@ class LlmUsage(Base):
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     error: Mapped[str | None] = mapped_column(Text)
     decision_id: Mapped[int | None] = mapped_column(ForeignKey("decisions.id"))
+    # M2 (migration 0003). output_tokens excludes thinking; cost counts both (thinking billed as output).
+    thoughts_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    prompt_version: Mapped[str | None] = mapped_column(String(16))
+    price_in_per_mtok: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    price_out_per_mtok: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    request_hash: Mapped[str | None] = mapped_column(String(64))
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("signal_runs.id"))
 
 
 class JobRun(Base):

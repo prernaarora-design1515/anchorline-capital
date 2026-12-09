@@ -69,3 +69,15 @@ class BrokerReader:
             self._c.get_account_configurations,
             attempts=self._attempts,
         )
+
+    def positions(self):
+        return call_with_retry("alpaca.get_all_positions", self._c.get_all_positions, attempts=self._attempts)
+
+    def open_buy_symbols(self) -> set[str]:
+        """Symbols with a working BUY order (read-only; used so M2 never proposes a second entry)."""
+        from alpaca.trading.enums import QueryOrderStatus
+        from alpaca.trading.requests import GetOrdersRequest
+
+        req = GetOrdersRequest(status=QueryOrderStatus.OPEN, limit=500)
+        rows = call_with_retry("alpaca.get_orders", lambda: self._c.get_orders(filter=req), attempts=self._attempts)
+        return {o.symbol for o in rows if str(getattr(o.side, "value", o.side)).lower() == "buy"}

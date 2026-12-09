@@ -37,7 +37,8 @@ src/anchorline/
   scheduler/     worker process (M0: heartbeat)
   web/           dashboard app
   news/          M1 ingestion: sources/, feeds, timeparse, tickers, eligibility, dedup, ingest
-  signals/ risk/ execution/ learning/ reports/   (later milestones)
+  signals/       M2 funnel: rules, Gemini triage/decision (free tier), market context, score, proposals
+  risk/ execution/ learning/ reports/   (later milestones)
 migrations/      Alembic
 scripts/         read-only role SQL, secret scanner
 app.py           Vercel entrypoint
@@ -121,7 +122,20 @@ Sender rule used by `inbox-sync` (`email/inbox.py`): From must be exactly one ad
 squad address; the verdicts must come from Gmail's topmost `mx.google.com` Authentication-Results header
 (or Resend's API); DKIM must pass for the From domain; SPF must not fail. Everything else is stored as not authorised. M6 builds the command handling on top of it.
 
-The M2 plan (signal and decision engine) is in [docs/M2_PLAN.md](docs/M2_PLAN.md) and is not built yet.
+## Signals (M2)
+
+Design: [docs/M2_PLAN.md](docs/M2_PLAN.md). M2 turns stored news into **proposals only**; it places no orders.
+Funnel: deterministic rules -> batched triage (cheap Gemini model) -> market context (IEX quote, SIP or
+delayed-SIP reference bar) -> decision (stronger Gemini model, strict JSON schema re-validated in code)
+-> score = conviction x trust x priced-in x freshness x conflict x single-weak-source, threshold 0.55.
+Every evaluated story gets exactly one `decisions` row (per ticker, story group and mode), skips included.
+
+```
+anchorline signals --demo            # offline: scripted stand-in for Gemini, fake prices, no credentials
+anchorline signals                   # live mode: needs ALPACA_* and GEMINI_API_KEY; respects entry window
+anchorline signals --replay-hours 24 # replay recent stored news (mode=replay; never traded)
+```
+
 
 ## News sources (M1)
 

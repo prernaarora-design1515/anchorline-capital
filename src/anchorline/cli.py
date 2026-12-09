@@ -14,9 +14,9 @@ cli = typer.Typer(add_completion=False, no_args_is_help=True)
 def _settings(kind: str = "worker"):
     from pydantic import ValidationError
 
-    from anchorline.config import IngestSettings, MailSettings, WorkerSettings
+    from anchorline.config import IngestSettings, MailSettings, SignalSettings, WorkerSettings
 
-    cls = {"ingest": IngestSettings, "mail": MailSettings}.get(kind, WorkerSettings)
+    cls = {"ingest": IngestSettings, "mail": MailSettings, "signals": SignalSettings}.get(kind, WorkerSettings)
     try:
         return cls()
     except ValidationError as e:
@@ -71,6 +71,71 @@ def env_init(
 
     added = init_env(Path(example), Path(target))
     typer.echo(f"Added {len(added)} variable(s) to {target}: " + (", ".join(added) if added else "none"))
+
+
+@cli.command()
+def signals(
+    replay_hours: float = typer.Option(0, help="Replay mode: evaluate stored news from the last N hours (never traded)."),
+    demo: bool = typer.Option(False, help="Offline demo with a FAKE model and FAKE prices; no credentials needed."),
+) -> None:
+    """M2: turn stored news into proposals (buy/skip with reasons). Places NO orders."""
+    from anchorline.log import configure_logging
+
+    configure_logging("WARNING")
+    if demo:
+        from anchorline.signals.demo import run_demo
+        from anchorline.signals.report import format_run
+
+        sf, rep, guard = run_demo()
+        typer.echo("OFFLINE DEMO - scripted stand-in for Gemini, fake prices, temporary in-memory database.")
+        typer.echo("")
+        typer.echo(format_run(sf, rep, guard))
+        return
+
+    from datetime import timedelta
+
+    from anchorline.broker.alpaca import BrokerReader, build_trading_client
+    from anchorline.news.http import Fetcher
+    from anchorline.signals.llm import GeminiClient
+    from anchorline.signals.market import AlpacaMarketData
+    from anchorline.signals.pipeline import SignalParams, run_signals
+    from anchorline.signals.quota import QuotaGuard
+    from anchorline.signals.report import format_run
+    from anchorline.signals.rules import window_reason
+    from anchorline.timeutil import ensure_utc, utcnow
+
+    s = _settings("signals")
+    if s.llm_daily_budget_usd > 0:
+        typer.echo("WARNING: LLM_DAILY_BUDGET_USD > 0 allows paid Gemini usage; the zero-spend policy expects 0.", err=True)
+    sf = _session_factory(s)
+    now = utcnow()
+    broker = BrokerReader(build_trading_client(s), attempts=s.http_retry_attempts)
+    holdings = {p.symbol for p in broker.positions()}
+    open_buys = broker.open_buy_symbols()
+    today = [d for d in broker.calendar(now.date() - timedelta(days=7), now.date() + timedelta(days=1))]
+    session = next((d for d in today if d.date == now.date()), None)
+    prev = [d for d in today if d.date < now.date()]
+    from zoneinfo import ZoneInfo
+
+    et = ZoneInfo("America/New_York")
+    so = session.open.replace(tzinfo=et) if session and session.open.tzinfo is None else (session.open if session else None)
+    sc = session.close.replace(tzinfo=et) if session and session.close.tzinfo is None else (session.close if session else None)
+    pc = None
+    if prev:
+        pcl = prev[-1].close
+        pc = ensure_utc(pcl.replace(tzinfo=et) if pcl.tzinfo is None else pcl)
+    why = window_reason(now, so, sc, trading_start_date=s.trading_start_date, environment=s.environment,
+                        kill_switch=s.kill_switch, final_day=__import__("datetime").date(2026, 12, 18))
+    mode = "replay" if replay_hours else "live"
+    params = SignalParams(lookback_hours=replay_hours or 24, freshness_hours=replay_hours or 4)
+    fetcher = Fetcher(user_agent=s.edgar_user_agent, timeout=s.http_timeout_seconds, attempts=s.http_retry_attempts)
+    guard = QuotaGuard(sf, s)
+    rep = run_signals(sf, s, GeminiClient(s.gemini_api_key.get_secret_value()), AlpacaMarketData(s, fetcher),
+                      now=now, mode=mode, params=params, holdings=holdings, open_orders=open_buys,
+                      window_reason=why, prev_close=pc, guard=guard)
+    if mode == "live" and why:
+        typer.echo(f"Entry window closed ({why}): candidates counted, no LLM calls made.")
+    typer.echo(format_run(sf, rep, guard))
 
 
 @cli.command()

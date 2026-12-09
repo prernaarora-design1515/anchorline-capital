@@ -20,13 +20,16 @@ from urllib.parse import urlparse
 
 from dotenv import dotenv_values
 
-from anchorline.config import IngestSettings, MailSettings, PaperGuardError, WebSettings, WorkerSettings, assert_paper
+from anchorline.config import (
+    IngestSettings, MailSettings, PaperGuardError, SignalSettings, WebSettings, WorkerSettings, assert_paper,
+)
 
 EMAIL_RE = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
 
 # Which settings class each component loads. `required` = no default in that class.
 COMPONENTS: dict[str, type] = {
     "ingest": IngestSettings,  # anchorline ingest
+    "signals": SignalSettings,  # anchorline signals (M2)
     "mail": MailSettings,  # mail-check / inbox-sync
     "worker": WorkerSettings,  # worker, doctor, trading
     "dashboard": WebSettings,  # Vercel

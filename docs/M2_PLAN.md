@@ -1,8 +1,9 @@
-# M2 plan: signal and decision engine (for review, NOT implemented)
+# M2 plan: signal and decision engine (APPROVED 2026-12-09, implemented)
 
-Status: draft for approval, revised 2026-12-09 for the **₹0 / free-tier-only** constraint.
-No M2 decision code exists yet. Already built as cost protection (and tested): the zero-spend
-Gemini quota guard `signals/quota.py`. M2 places no orders; it produces stored proposals that the
+Status: approved by the student on 2026-12-09 with the defaults below (threshold 0.55, Benzinga-only
+needs conviction about 0.81+, insider purchase minimum $100k, macro context on, re-entry only on a new
+story group). Implemented in `src/anchorline/signals/` and mock-tested; not yet run against live
+Gemini or Alpaca (no credentials yet). See PROGRESS.md for the status labels. M2 places no orders; it produces stored proposals that the
 M3 risk engine will later approve, resize or reject.
 
 **What changed for the free tier**

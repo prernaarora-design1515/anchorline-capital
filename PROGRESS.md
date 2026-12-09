@@ -1,5 +1,29 @@
 # Progress
 
+## M2: Signal and decision engine - 2026-12-09 (mock-tested; live blocked by credentials)
+
+Plan approved ("Approve, start M2") with the defaults in docs/M2_PLAN.md. M2 only proposes; no order code
+exists in `signals/` (a test enforces that).
+
+| Item | Status |
+|---|---|
+| Migration `0003` (signal_runs, decision fields, unique candidate key, llm_usage detail) | **mock-tested** (SQLite upgrade on dev DB, Postgres SQL rendered offline); Neon **blocked by credentials** |
+| Stage 0 rules: eligibility, 4 h freshness, tradeable events, insider >= $100k, recent negative 8-K blocks, injection-only stories, held / open buy | **mock-tested** |
+| Stage 1 triage, batched 10 per call, free model + free fallback | **mock-tested** (fake Gemini); live **blocked by credentials** (GEMINI_API_KEY) |
+| Stage 2 market context: IEX quote; SIP -> delayed_sip -> IEX reference bar; stale quote / wide spread / crossed quote skips | **mock-tested** (httpx mock); live **blocked by credentials** (Alpaca keys). `delayed_sip` and `sort=desc` on the free plan are unconfirmed until a live call |
+| Stage 3 decision: strict schema, ids and ticker must come from the input, conflicts must be addressed, one retry on invalid output then rejected and stored | **mock-tested**; live **blocked by credentials** |
+| Score formula and the four worked examples in the plan | **mock-tested** |
+| Prompt-injection defences (detector, untrusted text only inside JSON data, foreign ticker rejected, flagged-only support skipped) | **mock-tested** |
+| Free-tier quota guard: per-model RPM/RPD caps, daily-quota 429 -> fallback model, all blocked -> deferred (not stored), exits unaffected | **mock-tested**; actual free limits must be read from AI Studio by the student |
+| Idempotency: rerun never re-decides a story; DB unique key catches races | **mock-tested** |
+| `anchorline signals --demo` offline demo (scripted stand-in, not AI) | **mock-tested**: 1 proposal, priced-in skip, weak-source skip, injection skip, ineligible, non-tradeable event, negative triage |
+| `anchorline signals` / `--replay-hours` live | **blocked by credentials**: prints exactly which keys are missing, never their values |
+| Paid-only items | none needed: every M2 call uses free-tier Gemini models and the free Alpaca data plan |
+
+Evidence: `pytest` 256 passed; `scripts/scan_secrets.py` 0 findings; `anchorline check-env` shows a new
+`signals` component (not ready until Alpaca + Gemini keys are set). Fixed along the way: a blank `KEY=`
+line in `.env` no longer counts as a set secret (`env_ignore_empty`).
+
 ## Zero-spend setup - 2026-12-09 (₹0 budget: free tiers only)
 
 Status labels used from here on:

@@ -134,24 +134,32 @@ class QuotaGuard:
             log.warning("llm_all_models_blocked", role=role, reasons=ch.reasons)
         return ch
 
+    def prices(self, role: str) -> tuple[float, float]:
+        return ((self.s.price_triage_input_per_mtok, self.s.price_triage_output_per_mtok) if role == "triage"
+                else (self.s.price_decision_input_per_mtok, self.s.price_decision_output_per_mtok))
+
     def shadow_cost(self, role: str, input_tokens: int, output_tokens: int) -> Decimal:
-        pin, pout = ((self.s.price_triage_input_per_mtok, self.s.price_triage_output_per_mtok) if role == "triage"
-                     else (self.s.price_decision_input_per_mtok, self.s.price_decision_output_per_mtok))
-        return (Decimal(str(input_tokens)) * Decimal(str(pin)) + Decimal(str(output_tokens)) * Decimal(str(pout))) \
-            / Decimal(1_000_000)
+        pin, pout = self.prices(role)
+        return (Decimal(str(input_tokens)) * Decimal(str(pin)) + Decimal(str(output_tokens)) * Decimal(str(pout)))             / Decimal(1_000_000)
 
     def record(self, role: str, model: str, *, input_tokens: int = 0, output_tokens: int = 0,
-               thoughts_tokens: int = 0, error: BaseException | None = None, decision_id: int | None = None) -> str | None:
-        """Write one llm_usage row. Thinking tokens count as output (Google bills them as output)."""
+               thoughts_tokens: int = 0, error: BaseException | None = None, decision_id: int | None = None,
+               latency_ms: int | None = None, prompt_version: str | None = None, request_hash: str | None = None,
+               run_id: int | None = None) -> str | None:
+        """Write one llm_usage row. Thinking tokens are billed as output, so the shadow cost counts them."""
         cls = classify_error(error) if error is not None else None
-        out = output_tokens + thoughts_tokens
+        pin, pout = self.prices(role)
         with self.sf() as s:
             s.add(LlmUsage(created_at=ensure_utc(self.now()), purpose=role, model=model, input_tokens=input_tokens,
-                           output_tokens=out, cost_usd=self.shadow_cost(role, input_tokens, out), ok=error is None,
-                           error=(f"{cls}: {str(error)[:300]}" if error is not None else None), decision_id=decision_id))
+                           output_tokens=output_tokens, thoughts_tokens=thoughts_tokens,
+                           cost_usd=self.shadow_cost(role, input_tokens, output_tokens + thoughts_tokens),
+                           ok=error is None, error=(f"{cls}: {str(error)[:300]}" if error is not None else None),
+                           decision_id=decision_id, latency_ms=latency_ms, prompt_version=prompt_version,
+                           price_in_per_mtok=Decimal(str(pin)), price_out_per_mtok=Decimal(str(pout)),
+                           request_hash=request_hash, run_id=run_id))
             s.commit()
         log.info("llm_call", role=role, model=model, ok=error is None, error_class=cls,
-                 input_tokens=input_tokens, output_tokens=out)
+                 input_tokens=input_tokens, output_tokens=output_tokens, thoughts_tokens=thoughts_tokens)
         return cls
 
     def usage_today(self) -> dict:

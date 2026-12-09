@@ -159,3 +159,18 @@ def test_env_init_never_overwrites_existing_values(tmp_path):
     assert "DATABASE_URL=sqlite:///x.db\n" in text
     assert "ALPACA_API_KEY_ID" not in added and "GEMINI_API_KEY" in added
     assert init_env(REPO / ".env.example", target) == []  # idempotent
+
+
+def test_blank_env_value_does_not_satisfy_a_required_secret(tmp_path, monkeypatch):
+    import pytest
+    from pydantic import ValidationError
+
+    from anchorline.config import SignalSettings
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("DATABASE_URL=sqlite://\nEDGAR_CONTACT_EMAIL=ops@example.test\n"
+                                   "ALPACA_API_KEY_ID=\nALPACA_API_SECRET_KEY=\nGEMINI_API_KEY=\n", encoding="utf-8")
+    with pytest.raises(ValidationError) as e:
+        SignalSettings()
+    missing = {".".join(map(str, err["loc"])) for err in e.value.errors()}
+    assert {"alpaca_api_key_id", "alpaca_api_secret_key", "gemini_api_key"} <= missing
