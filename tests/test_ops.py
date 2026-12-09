@@ -13,7 +13,7 @@ from anchorline.db.models import Base, EmailIn, NewsItem, NewsItemTicker
 from anchorline.email.inbox import sender_check, sync_inbox
 from anchorline.news.ingest import run_ingest
 from anchorline.ops.alpaca_check import recheck_tickers
-from anchorline.ops.copy_db import CopyRefused, copy_all
+from anchorline.ops.copy_db import AlreadyCopied, CopyRefused, copy_all, counts
 
 from newshelp import NOW, Internet, fresh_cik_cache, make_db
 
@@ -142,6 +142,19 @@ def test_copy_preserves_ids_relationships_and_counts(tmp_path, ingest_settings):
              "LEFT JOIN news_item_tickers t ON t.news_item_id = n.id ORDER BY n.id, t.symbol")
     with src.connect() as a, dst.connect() as b:
         assert a.execute(q).all() == b.execute(q).all()
+
+
+def test_copy_retry_after_success_writes_nothing(tmp_path, ingest_settings):
+    from sqlalchemy.orm import sessionmaker
+
+    src = _file_engine(tmp_path, "src.db")
+    run_ingest(sessionmaker(bind=src), ingest_settings, fetcher=Internet().fetcher(), now=NOW, force=True,
+               cik_cache=fresh_cik_cache())
+    dst = _file_engine(tmp_path, "dst.db")
+    first = copy_all(src, dst)
+    with pytest.raises(AlreadyCopied):
+        copy_all(src, dst)
+    assert [c.target for c in counts(src, dst)] == [c.target for c in first]  # no duplicates
 
 
 def test_copy_refuses_non_empty_target(tmp_path, ingest_settings):

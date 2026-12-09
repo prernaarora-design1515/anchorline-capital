@@ -2,7 +2,9 @@
 
 Used once to move the M1 evidence from local SQLite to Neon. Safety:
 - the target must already be migrated to the same Alembic revision as the source;
-- every target data table must be EMPTY, otherwise we refuse (never overwrite or merge);
+- every target data table must be EMPTY, otherwise we refuse (never overwrite or merge), EXCEPT when the
+  target already holds exactly the source's rows (same primary keys in every table): then it is reported
+  as already copied and nothing is written, so a retry is safe;
 - the copy runs in ONE transaction: on any error nothing is written.
 After the copy, Postgres id sequences are moved past the copied ids, and counts are compared.
 """
@@ -22,6 +24,20 @@ BATCH = 500
 
 class CopyRefused(RuntimeError):
     pass
+
+
+class AlreadyCopied(RuntimeError):
+    """The target already holds exactly the source's rows; nothing was written."""
+
+
+def _keys(conn, t) -> set:
+    pk = list(t.primary_key.columns)
+    return {tuple(r) for r in conn.execute(select(*pk))}
+
+
+def identical_keys(src: Engine, dst: Engine) -> bool:
+    with src.connect() as a, dst.connect() as b:
+        return all(_keys(a, t) == _keys(b, t) for t in Base.metadata.sorted_tables)
 
 
 @dataclass
@@ -65,6 +81,8 @@ def copy_all(src: Engine, dst: Engine) -> list[TableCount]:
         raise CopyRefused(f"schema revisions differ (source={rs}, target={rd}); run `anchorline migrate` on the target")
     with dst.connect() as c:
         busy = [t.name for t in Base.metadata.sorted_tables if c.scalar(select(func.count()).select_from(t))]
+    if busy and identical_keys(src, dst):
+        raise AlreadyCopied("target already holds exactly the source rows; nothing written")
     if busy:
         raise CopyRefused(f"target tables are not empty: {', '.join(busy)}. Refusing to overwrite or merge.")
 

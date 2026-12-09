@@ -377,11 +377,17 @@ def copy_db(source: str = typer.Option(..., help="Source DB URL, e.g. sqlite:///
     """Copy all rows from SOURCE into DATABASE_URL (must be migrated and empty). Verifies counts."""
     from anchorline.config import to_sqlalchemy_url
     from anchorline.db.engine import make_engine
-    from anchorline.ops.copy_db import CopyRefused, copy_all
+    from anchorline.ops.copy_db import AlreadyCopied, CopyRefused, copy_all, counts
 
     s = _settings("ingest")
+    if source.startswith("sqlite:///") and "mode=ro" not in source:  # never write to the source file
+        source = f"sqlite:///file:{source[len('sqlite:///'):]}?mode=ro&uri=true"
+    src, dst = make_engine(to_sqlalchemy_url(source)), make_engine(s.sqlalchemy_url)
     try:
-        result = copy_all(make_engine(to_sqlalchemy_url(source)), make_engine(s.sqlalchemy_url))
+        result = copy_all(src, dst)
+    except AlreadyCopied as e:
+        typer.echo(f"Already copied: {e}")
+        result = counts(src, dst)
     except CopyRefused as e:
         typer.echo(f"Refused: {e}", err=True)
         raise typer.Exit(1)
