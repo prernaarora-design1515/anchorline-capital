@@ -14,6 +14,9 @@ from anchorline.net import call_with_retry
 # SEC fair-access limit is 10 requests/second; we stay at half of it.
 SEC_HOSTS = ("www.sec.gov", "sec.gov", "data.sec.gov", "efts.sec.gov")
 SEC_RATE_PER_SECOND = 5.0
+# Alpaca: 200 requests/minute on the free market-data plan; we stay at 3/s (180/min).
+ALPACA_HOSTS = ("paper-api.alpaca.markets", "data.alpaca.markets")
+ALPACA_RATE_PER_SECOND = 3.0
 
 MAX_BODY_BYTES = 5_000_000
 
@@ -66,11 +69,15 @@ class Fetcher:
         self._sleep = sleep
         self.client = client or httpx.Client(timeout=timeout, follow_redirects=True)
         self.sec_limiter = RateLimiter(SEC_RATE_PER_SECOND, sleep=sleep)
+        self.alpaca_limiter = RateLimiter(ALPACA_RATE_PER_SECOND, sleep=sleep)
         self.requests_made = 0
 
     def _limit(self, url: str) -> None:
-        if (urlsplit(url).hostname or "").lower() in SEC_HOSTS:
+        host = (urlsplit(url).hostname or "").lower()
+        if host in SEC_HOSTS:
             self.sec_limiter.wait()
+        elif host in ALPACA_HOSTS:
+            self.alpaca_limiter.wait()
 
     def get(self, url: str, *, params: dict[str, Any] | None = None, headers: dict[str, str] | None = None,
             name: str | None = None) -> httpx.Response:

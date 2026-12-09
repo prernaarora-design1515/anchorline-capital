@@ -118,6 +118,24 @@ class IngestSettings(BaseSettings):
         return f"Anchorline Capital paper-trading pilot {self.edgar_contact_email}"
 
 
+class MailSettings(BaseSettings):
+    """What the Resend checks and inbox sync need (no broker or LLM keys)."""
+
+    model_config = _COMMON
+
+    environment: str = "development"
+    resend_api_key: SecretStr
+    resend_api_base: str = "https://api.resend.com"
+    mail_address: str
+    database_url: SecretStr
+    http_timeout_seconds: float = 15.0
+    http_retry_attempts: int = 3
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        return to_sqlalchemy_url(self.database_url.get_secret_value())
+
+
 class WorkerSettings(IngestSettings):
     """Everything the always-on worker needs. Broker keys become mandatory here."""
 

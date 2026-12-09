@@ -14,10 +14,11 @@ cli = typer.Typer(add_completion=False, no_args_is_help=True)
 def _settings(kind: str = "worker"):
     from pydantic import ValidationError
 
-    from anchorline.config import IngestSettings, WorkerSettings
+    from anchorline.config import IngestSettings, MailSettings, WorkerSettings
 
+    cls = {"ingest": IngestSettings, "mail": MailSettings}.get(kind, WorkerSettings)
     try:
-        return IngestSettings() if kind == "ingest" else WorkerSettings()
+        return cls()
     except ValidationError as e:
         # Do not echo input values: they may be secrets.
         msgs = []
@@ -103,6 +104,79 @@ def sources() -> None:
 
     s = _settings("ingest")
     typer.echo(format_sources(_session_factory(s)))
+
+
+@cli.command("alpaca-check")
+def alpaca_check(recheck: bool = typer.Option(True, help="Verify all stored 'unverified' tickers.")) -> None:
+    """Read-only Alpaca verification: account, news endpoint, stored tickers. Places no orders."""
+    from anchorline.log import configure_logging
+    from anchorline.news.http import Fetcher
+    from anchorline.ops.alpaca_check import account_summary, news_probe, recheck_tickers
+
+    s = _settings("ingest")
+    configure_logging("WARNING")
+    if not s.has_alpaca_keys:
+        typer.echo("ALPACA_API_KEY_ID / ALPACA_API_SECRET_KEY are not set.", err=True)
+        raise typer.Exit(2)
+    f = Fetcher(user_agent=s.edgar_user_agent, timeout=s.http_timeout_seconds, attempts=s.http_retry_attempts)
+    typer.echo("account: " + account_summary(s))
+    news = news_probe(s, f)
+    typer.echo(f"news endpoint: {len(news)} articles")
+    for n in news:
+        typer.echo(f"  {n['created_at']} {n['symbols']} {str(n['headline'])[:80]}")
+        typer.echo(f"    {n['url']}")
+    if recheck:
+        counts, eligible = recheck_tickers(_session_factory(s), s, f)
+        typer.echo("ticker verdicts: " + ", ".join(f"{k}={v}" for k, v in counts.most_common()))
+        typer.echo(f"eligible ({len(eligible)}): " + " ".join(eligible))
+    typer.echo("Orders placed: 0.")
+
+
+@cli.command("copy-db")
+def copy_db(source: str = typer.Option(..., help="Source DB URL, e.g. sqlite:///anchorline-dev.db")) -> None:
+    """Copy all rows from SOURCE into DATABASE_URL (must be migrated and empty). Verifies counts."""
+    from anchorline.config import to_sqlalchemy_url
+    from anchorline.db.engine import make_engine
+    from anchorline.ops.copy_db import CopyRefused, copy_all
+
+    s = _settings("ingest")
+    try:
+        result = copy_all(make_engine(to_sqlalchemy_url(source)), make_engine(s.sqlalchemy_url))
+    except CopyRefused as e:
+        typer.echo(f"Refused: {e}", err=True)
+        raise typer.Exit(1)
+    for c in result:
+        typer.echo(f"{c.table:22} source={c.source:>6} target={c.target:>6} {'OK' if c.ok else 'MISMATCH'}")
+    raise typer.Exit(0 if all(c.ok for c in result) else 1)
+
+
+@cli.command("mail-check")
+def mail_check(wait: float = typer.Option(90, help="Seconds to wait for the probe to arrive.")) -> None:
+    """Resend: send a probe to the system address, read it back, show SPF/DKIM/DMARC verdicts."""
+    from anchorline.log import configure_logging
+    from anchorline.ops.mail_check import probe_round_trip, recent_received
+
+    s = _settings("mail")
+    configure_logging("WARNING")
+    r = probe_round_trip(s, wait_seconds=wait)
+    for k, v in r.items():
+        typer.echo(f"{k}: {v}")
+    typer.echo("recent received (metadata only):")
+    for m in recent_received(s):
+        typer.echo(f"  {m['created_at']}  from={m['from']}  subject={m['subject']!r}")
+    raise typer.Exit(0 if r["received"] else 1)
+
+
+@cli.command("inbox-sync")
+def inbox_sync() -> None:
+    """Store every received email once, with its sender-authentication verdict. Acts on nothing (M6)."""
+    from anchorline.email.inbox import sync_inbox
+    from anchorline.log import configure_logging
+
+    s = _settings("mail")
+    configure_logging("WARNING")
+    r = sync_inbox(_session_factory(s), s)
+    typer.echo(f"listed={r.listed} new={r.new} duplicate={r.duplicate} authenticated={r.authenticated} errors={r.errors}")
 
 
 def main() -> None:

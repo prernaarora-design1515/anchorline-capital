@@ -1,5 +1,32 @@
 # Progress
 
+## M1 operational setup - 2026-12-09 (tooling done; live checks waiting on credentials)
+
+**Built (no orders, no Gemini calls)**
+- `anchorline alpaca-check [--recheck]`: read-only account summary, Benzinga news probe, re-check of all `unverified` tickers.
+- `anchorline copy-db --source URL`: copies the SQLite evidence DB into Neon preserving IDs, foreign keys and UTC timestamps, resets Postgres sequences, refuses non-empty targets or a different migration, prints per-table counts.
+- `anchorline mail-check` and `anchorline inbox-sync` (`email/inbox.py`): Resend send + Receiving API round trip, exactly-once storage keyed on Message-ID, recovery after restart, sender check that does not accept `dmarc=pass` alone or a display-name spoof.
+- `docs/ASSUMPTIONS.md`: every open item labelled Requirement / Safeguard / Strategy.
+- `docs/M2_PLAN.md`: M2 plan for review.
+
+**Evidence**
+- `pytest`: **137 passed** (20 new in `tests/test_ops.py`: sender spoofs and look-alikes, dkim gray/fail, spf fail, null auth, duplicate delivery, restart recovery, DB copy preserving IDs/relationships/timestamps, copy refusals, ticker re-check with a fake broker).
+- Link check in the in-app browser, not logged in to any of the sites (it showed Sign in / Register):
+  - SEC 8-K filing index page and SEC Form 4 filing index page from stored rows: load and show the filing.
+  - BLS CPI release page: loads.
+  - One Benzinga article (taken from benzinga.com, **not** a URL returned by Alpaca): full article text readable without login; only Benzinga's own "Edge" rankings are behind a subscription.
+  - Not yet verified: Benzinga URLs that Alpaca actually returns (needs keys), and Benzinga Pro-only items. Until checked, Benzinga links are not described as verified.
+
+**Waiting on credentials (nothing in `.env` yet except the EDGAR contact email and the local SQLite URL)**
+| Check | Needs | Status |
+|---|---|---|
+| Alpaca auth, Benzinga news, ticker re-check (536 tickers `unverified`) | Alpaca paper key ID + secret | pending |
+| Neon migrate + copy + no-duplicate re-ingest | Neon DIRECT connection string (read/write role) | pending |
+| Resend outbound + inbound + real spf/dkim/dmarc verdicts | Resend API key, verified domain, `MAIL_ADDRESS` | pending (domain not chosen) |
+| Real squad-domain auth verdicts | a mail sent from a `pg27.mesaschool.co` address to the system address | pending |
+| Gemini model check | Gemini API key (paid tier) | pending |
+
+
 ## Stack changes - 2026-12-09
 - **Gemini replaces Anthropic.**
   - `google-genai` 3.8.0 with config defaults `gemini-3.5-flash-lite` / `gemini-3.8-flash`, prices from Google's pricing page.
@@ -52,7 +79,7 @@
 
 **Not yet verified / needs credentials**
 - Alpaca news and the eligibility check have so far run only in mocked tests; they need Alpaca paper keys. All 536 stored tickers are `unverified` until then.
-- Whether Benzinga article URLs open for a human without a login: unconfirmed (Benzinga returns 403 to scripts).
+- Whether Benzinga article URLs open for a human without a login: one benzinga.com article was readable without login in a browser (see M1 operational setup); Alpaca-returned URLs still unchecked.
 - Cross-source grouping: no live groups yet. It mainly links Benzinga to filings, and Benzinga needs keys. Tested with mocks.
 - Database evidence is on local SQLite. Neon needs your connection string.
 

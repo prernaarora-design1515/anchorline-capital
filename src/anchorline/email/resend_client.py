@@ -19,7 +19,9 @@ from typing import Any
 
 import httpx
 
-from anchorline.config import WorkerSettings
+from anchorline.config import MailSettings, WorkerSettings
+
+MailLike = MailSettings | WorkerSettings
 from anchorline.net import call_with_retry
 
 
@@ -27,7 +29,7 @@ class ResendError(RuntimeError):
     pass
 
 
-def _client(settings: WorkerSettings, http: httpx.Client | None) -> httpx.Client:
+def _client(settings: MailLike, http: httpx.Client | None) -> httpx.Client:
     if http is not None:
         return http
     return httpx.Client(
@@ -45,7 +47,7 @@ def _check(r: httpx.Response) -> dict[str, Any]:
 
 
 def send_email(
-    settings: WorkerSettings,
+    settings: MailLike,
     to: list[str],
     subject: str,
     text: str,
@@ -66,7 +68,7 @@ def send_email(
 
 
 def list_received(
-    settings: WorkerSettings, *, limit: int = 50, after: str | None = None, http: httpx.Client | None = None
+    settings: MailLike, *, limit: int = 50, after: str | None = None, http: httpx.Client | None = None
 ) -> dict[str, Any]:
     c = _client(settings, http)
     params: dict[str, Any] = {"limit": limit}
@@ -79,7 +81,7 @@ def list_received(
     )
 
 
-def get_received(settings: WorkerSettings, email_id: str, *, http: httpx.Client | None = None) -> dict[str, Any]:
+def get_received(settings: MailLike, email_id: str, *, http: httpx.Client | None = None) -> dict[str, Any]:
     c = _client(settings, http)
     return call_with_retry(
         "resend.receiving.get",
@@ -89,7 +91,7 @@ def get_received(settings: WorkerSettings, email_id: str, *, http: httpx.Client 
 
 
 def find_received_by_subject(
-    settings: WorkerSettings,
+    settings: MailLike,
     token: str,
     *,
     wait_seconds: float = 60,
