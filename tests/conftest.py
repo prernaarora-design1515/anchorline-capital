@@ -9,6 +9,7 @@ WORKER_ENV = {
     "ALPACA_API_KEY_ID": "test-key-id",
     "ALPACA_API_SECRET_KEY": "test-secret",
     "GEMINI_API_KEY": "test-gemini",
+    "MAIL_TRANSPORT": "resend",
     "RESEND_API_KEY": "test-resend",
     "MAIL_ADDRESS": "system@example.test",
     "EDGAR_CONTACT_EMAIL": "ops@example.test",
@@ -24,7 +25,7 @@ def _isolate_env(monkeypatch, tmp_path):
     import os
 
     for k in list(os.environ):
-        if k.upper() in {*WORKER_ENV, "DATABASE_URL_READONLY", "DRY_RUN", "KILL_SWITCH", "ENVIRONMENT", "GOOGLE_API_KEY"}:
+        if k.upper() in {*WORKER_ENV, "DATABASE_URL_READONLY", "DRY_RUN", "KILL_SWITCH", "ENVIRONMENT", "GOOGLE_API_KEY", "GMAIL_APP_PASSWORD", "LLM_DAILY_BUDGET_USD"}:
             monkeypatch.delenv(k, raising=False)
 
 

@@ -8,9 +8,9 @@ Two separate settings classes on purpose:
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # Rule 1. Hard-coded; no env var, policy row or email can change it.
@@ -118,15 +118,45 @@ class IngestSettings(BaseSettings):
         return f"Anchorline Capital paper-trading pilot {self.edgar_contact_email}"
 
 
-class MailSettings(BaseSettings):
-    """What the Resend checks and inbox sync need (no broker or LLM keys)."""
+class MailConfig(BaseSettings):
+    """Email transport settings shared by MailSettings and WorkerSettings.
+
+    `gmail` (default, $0): one dedicated Gmail account; SMTP to send, IMAP to read, an app password
+    (needs 2-Step Verification). Sender authentication comes from the Authentication-Results header
+    that Gmail's own receiving server (mx.google.com) puts on top of every received message.
+    `resend`: kept from M1; needs a domain you own verified in Resend (not free if you have none).
+    See docs/DECISIONS.md (2026-12-09, zero-spend).
+    """
 
     model_config = _COMMON
 
-    environment: str = "development"
-    resend_api_key: SecretStr
-    resend_api_base: str = "https://api.resend.com"
+    mail_transport: Literal["gmail", "resend"] = "gmail"
     mail_address: str
+
+    gmail_app_password: SecretStr | None = None
+    gmail_smtp_host: str = "smtp.gmail.com"
+    gmail_smtp_port: int = 587
+    gmail_imap_host: str = "imap.gmail.com"
+    gmail_imap_port: int = 993
+    # How far back each IMAP sync looks; older mail was already stored or is irrelevant.
+    gmail_sync_days: int = 3
+
+    resend_api_key: SecretStr | None = None
+    resend_api_base: str = "https://api.resend.com"
+
+    @model_validator(mode="after")
+    def _transport_credentials(self):
+        need = {"gmail": ("gmail_app_password", self.gmail_app_password),
+                "resend": ("resend_api_key", self.resend_api_key)}[self.mail_transport]
+        if need[1] is None or not need[1].get_secret_value().strip():
+            raise ValueError(f"{need[0].upper()} is required when MAIL_TRANSPORT={self.mail_transport}")
+        return self
+
+
+class MailSettings(MailConfig):
+    """What the mail checks and inbox sync need (no broker or LLM keys)."""
+
+    environment: str = "development"
     database_url: SecretStr
     http_timeout_seconds: float = 15.0
     http_retry_attempts: int = 3
@@ -136,29 +166,37 @@ class MailSettings(BaseSettings):
         return to_sqlalchemy_url(self.database_url.get_secret_value())
 
 
-class WorkerSettings(IngestSettings):
+class WorkerSettings(IngestSettings, MailConfig):
     """Everything the always-on worker needs. Broker keys become mandatory here."""
 
     alpaca_api_key_id: SecretStr
     alpaca_api_secret_key: SecretStr
 
-    # Google Gemini. Model IDs and USD prices per million tokens (paid Standard tier) from
-    # aistudio.google.com/docs/models and /docs/pricing, checked 2026-12-09. Thinking tokens
-    # are billed at the output rate. gemini-3.8-flash rises to $1.50/$7.50 on 2027-01-01.
+    # Google Gemini, FREE tier only (zero-spend policy, docs/DECISIONS.md 2026-12-09).
+    # Model IDs from aistudio.google.com/docs/pricing + /models, checked 2026-12-09: all four are
+    # stable and "Free of charge" on the free tier. Each model has its own quota, so a fallback
+    # model adds capacity when the primary's quota is used up.
     gemini_api_key: SecretStr
     gemini_model_triage: str = "gemini-3.5-flash-lite"
+    gemini_model_triage_fallback: str = "gemini-3.1-flash-lite"
     gemini_model_decision: str = "gemini-3.8-flash"
+    gemini_model_decision_fallback: str = "gemini-3.6-flash"
+    # OUR OWN request caps per model. Google publishes free-tier RPM/RPD only inside AI Studio
+    # (per project), so set these at or below what AI Studio shows for your project.
+    gemini_triage_rpm: int = 5
+    gemini_triage_rpd: int = 200
+    gemini_decision_rpm: int = 5
+    gemini_decision_rpd: int = 100
+    # Paid-tier USD prices per million tokens (Standard tier, 2026-12-09). Used only to log a
+    # "shadow" cost so we can see what the run would cost; free-tier calls are billed $0.
     price_triage_input_per_mtok: float = 0.30
     price_triage_output_per_mtok: float = 2.50
     price_decision_input_per_mtok: float = 0.75
     price_decision_output_per_mtok: float = 3.75
-    # Hitting this stops new entries; it never stops exits (enforced from M2).
-    llm_daily_budget_usd: float = 5.0
+    # 0 = free tier only: no paid spend is allowed, quota caps above apply. Hitting any cap stops
+    # new entries; it never stops exits (exits make no LLM call).
+    llm_daily_budget_usd: float = 0.0
 
-    # Resend: the system address both sends from and receives at (a domain verified in Resend).
-    resend_api_key: SecretStr
-    resend_api_base: str = "https://api.resend.com"
-    mail_address: str
     report_recipients: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     dry_run: bool = True

@@ -75,6 +75,7 @@ def _msg(i, frm, mid=None, auth=GOOD):
 
 @pytest.fixture
 def mail_settings(monkeypatch) -> MailSettings:
+    monkeypatch.setenv("MAIL_TRANSPORT", "resend")
     monkeypatch.setenv("RESEND_API_KEY", "re_test")
     monkeypatch.setenv("MAIL_ADDRESS", "system@example.test")
     monkeypatch.setenv("DATABASE_URL", "sqlite://")

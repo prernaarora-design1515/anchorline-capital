@@ -377,3 +377,40 @@ def test_deferred_filings_on_later_pages_are_picked_up(with_keys, monkeypatch):
     monkeypatch.setattr(edgar, "MAX_DETAIL_FETCHES", 40)
     run(sf, with_keys, net, only=["sec_8k"])
     assert items(sf, external_id="0000111111-26-000001")[0].body
+
+
+# ---------------------------------------------------------------- free-plan bars feed fallback
+def _checker(with_keys, net):
+    from datetime import date
+
+    from anchorline.news.eligibility import EligibilityChecker
+
+    sf = make_db()
+    return EligibilityChecker(with_keys, net.fetcher(), sf(), date(2026, 12, 9), NOW)
+
+
+def test_bars_fall_back_to_delayed_sip_never_iex(with_keys):
+    net = Internet()
+    feeds = []
+
+    def bars(req):
+        f = req.url.params.get("feed")
+        feeds.append(f)
+        if f == "sip":
+            return httpx.Response(403, json={"message": "subscription does not permit querying recent SIP data"})
+        syms = req.url.params.get("symbols", "").split(",")
+        return httpx.Response(200, json={"bars": {s: net.bars.get(s, []) for s in syms}, "next_page_token": None})
+
+    net.overrides["data.alpaca.markets/v2/stocks/bars"] = bars
+    v = _checker(with_keys, net).check({"ACME"})
+    assert v["ACME"].eligible is True
+    assert feeds == ["sip", "delayed_sip"] and "iex" not in feeds
+
+
+def test_bars_refused_on_every_consolidated_feed_raises(with_keys):
+    from anchorline.news.http import FetchError
+
+    net = Internet()
+    net.overrides["data.alpaca.markets/v2/stocks/bars"] = 403
+    with pytest.raises(FetchError):
+        _checker(with_keys, net).check({"ACME"})

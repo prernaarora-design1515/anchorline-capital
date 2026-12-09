@@ -39,3 +39,48 @@ Each entry: what changed, why, and the evidence. Checked against official docs o
 Sources: SEC 8-K, SEC Form 4, Alpaca News (Benzinga), Federal Reserve, BLS and BEA.
 
 Press-release wires (PR Newswire, Business Wire, GlobeNewswire, Accesswire) are excluded: their terms or robots.txt forbid automated retrieval. Company press releases come instead from the 8-K EX-99.1 exhibit. Details and trust priors: README "News sources".
+
+## 2026-12-09: Zero-spend constraint (supersedes the paid parts above)
+The user set a hard budget of ₹0: free tiers only, no paid plans, no domain purchase, no billing
+activation. Research on official pages, 2026-12-09:
+
+**Gemini: free tier.** `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.8-flash` and
+`gemini-3.6-flash` are stable and "Free of charge" in the free column of aistudio.google.com/docs/pricing.
+Free-tier RPM/RPD per model are shown only inside AI Studio (aistudio.google.com/docs/rate-limits), per
+project; daily quotas reset at midnight Pacific. Paid tier = linking billing + prepaying $5
+(aistudio.google.com/docs/billing). No API field says whether a call was free or paid (`serviceTier` is a
+performance tier). Free-tier content may be used to improve Google's products and read by human reviewers;
+key owner must be 18+ (aistudio.google.com/docs/terms).
+→ `LLM_DAILY_BUDGET_USD=0`; key from a project with no billing; `signals/quota.py` enforces our own
+per-model caps, handles 429 daily/per-minute and billing errors, falls back to a second free model, and
+stops entries (never exits) when everything is exhausted. Only public news goes to the model.
+
+**Email: Gmail instead of Resend.** Resend sends to external recipients only from a domain you own
+(resend.com/docs/dashboard/domains/introduction); `resend.dev` sends only to the account's own address
+(resend.com/docs/knowledge-base/403-error-resend-dev-domain); `<id>.resend.app` receives only. So Resend
+cannot email the squad address at ₹0. Gmail app passwords still work for IMAP/SMTP with 2-Step
+Verification (support.google.com/accounts/answer/185833; less-secure-apps transition page excepts app
+passwords). Gmail API with a "Personal" OAuth client is a possible alternative (no 7-day token expiry,
+support.google.com/cloud/answer/15549945) but needs restricted scopes to read mail; app passwords are simpler.
+→ `MAIL_TRANSPORT=gmail` (new `email/gmail_client.py`). Sender rule unchanged in substance: exact From
+address, DKIM pass **aligned to the From domain**, SPF not fail, verdicts only from the topmost
+Authentication-Results header whose authserv-id is `mx.google.com` (added by Gmail on arrival, above any
+header the sender wrote). Not yet verified live: the exact header Gmail writes for mail from the squad
+domain, and whether `squad_1@` is a group that rewrites From. Resend code kept (`MAIL_TRANSPORT=resend`).
+
+**Worker host: the student's PC.** Oracle Cloud Always Free and Google Cloud's free e2-micro need a card or
+billing account; Koyeb needs a card and its free instance sleeps; Fly.io needs a card. Railway/Render paid
+plans are excluded. GitHub Actions schedules can be delayed or dropped, run at most every 5 minutes, and a
+private repo gets 2,000 free minutes a month, so it is not a reliable worker
+(docs.github.com: events-that-trigger-workflows#schedule; billing for Actions).
+Vercel Hobby (free) hosts the dashboard; its cron runs at most daily, so it is not used for trading.
+
+**Neon: existing free project.** 100 compute-hours/month, compute sleeps after 5 minutes idle
+(neon.com/docs/introduction/plans, /scale-to-zero). A worker that touches the database every minute
+keeps it awake (~0.25 CU × 24 h ≈ 6 CU-h/day), so M4 will poll less often outside US market hours.
+
+**Alpaca: free Basic plan + paper account.** Real-time data is IEX only (~2.5% of volume); SIP history only
+when older than 15 minutes; 200 data calls/min (docs.alpaca.markets/docs/about-market-data-api). Benzinga
+news on the free plan is not stated in current docs (verify with keys). Eligibility now tries `sip`, then
+`delayed_sip`, and never uses IEX volume for the liquidity filter.
+

@@ -30,7 +30,7 @@ def _settings(kind: str = "worker"):
 
 
 @cli.command()
-def doctor(skip_email: bool = typer.Option(False, help="Skip the Resend send-and-read round trip.")) -> None:
+def doctor(skip_email: bool = typer.Option(False, help="Skip the email send-and-read round trip.")) -> None:
     """Check every external connection. Places no orders."""
     from anchorline.doctor import Deps, format_results, run_doctor
     from anchorline.log import configure_logging
@@ -40,6 +40,37 @@ def doctor(skip_email: bool = typer.Option(False, help="Skip the Resend send-and
     results = run_doctor(s, Deps(skip={"email"} if skip_email else set()))
     typer.echo(format_results(results))
     raise typer.Exit(0 if all(r.ok for r in results) else 1)
+
+
+@cli.command("check-env")
+def check_env(
+    env_file: str = typer.Option(".env", help="Env file to read (real environment variables win)."),
+    require: str = typer.Option("", help="Exit 1 unless this component is ready: ingest | mail | worker | dashboard."),
+) -> None:
+    """Offline readiness check of every setting. Never prints values; makes no network call."""
+    from pathlib import Path
+
+    from anchorline.ops.readiness import check, format_report, load_values, readiness
+
+    rows = check(load_values(Path(env_file)))
+    typer.echo(format_report(rows))
+    invalid = any(r.status == "invalid" for r in rows)
+    not_ready = bool(require) and not readiness(rows).get(require, False)
+    raise typer.Exit(1 if invalid or not_ready else 0)
+
+
+@cli.command("env-init")
+def env_init(
+    example: str = typer.Option(".env.example", help="Template to copy names from."),
+    target: str = typer.Option(".env", help="Local env file to complete (created if absent)."),
+) -> None:
+    """Add any variable missing from .env as a blank (or default) line. Never changes existing values."""
+    from pathlib import Path
+
+    from anchorline.ops.readiness import init_env
+
+    added = init_env(Path(example), Path(target))
+    typer.echo(f"Added {len(added)} variable(s) to {target}: " + (", ".join(added) if added else "none"))
 
 
 @cli.command()
@@ -152,7 +183,7 @@ def copy_db(source: str = typer.Option(..., help="Source DB URL, e.g. sqlite:///
 
 @cli.command("mail-check")
 def mail_check(wait: float = typer.Option(90, help="Seconds to wait for the probe to arrive.")) -> None:
-    """Resend: send a probe to the system address, read it back, show SPF/DKIM/DMARC verdicts."""
+    """Email (Gmail or Resend): send a probe to the system address, read it back, show SPF/DKIM/DMARC verdicts."""
     from anchorline.log import configure_logging
     from anchorline.ops.mail_check import probe_round_trip, recent_received
 

@@ -39,17 +39,21 @@ worse than no trade.
 
 ## Default stack (change only with a stated reason)
 - Python 3.12, FastAPI, server-rendered dashboard (Jinja + a light chart library), Postgres, SQLAlchemy.
-- alpaca-py. Google Gemini API (google-genai SDK, paid tier): a cheap model for triage, a stronger
-  one for decisions. Model IDs and token prices live in config; check current values in the official
+- Budget is ₹0 (college assignment): free tiers only, no paid plans, domains or billing.
+  (2026-12-09; see docs/DECISIONS.md.)
+- alpaca-py. Google Gemini API (google-genai SDK, FREE tier, project without billing): a cheap model
+  for triage, a stronger one for decisions, each with a free fallback model. Model IDs and token prices live in config; check current values in the official
   docs before writing them. (Changed from Anthropic on 2026-12-09; see docs/DECISIONS.md.)
 - Two deployments from one repo, sharing one hosted Postgres:
   - Dashboard (FastAPI web app) on VERCEL. The submission form requires a Vercel link.
-  - Worker (scheduler, trading, email) on an always-on host that never sleeps. Not serverless.
+  - Worker (scheduler, trading, email) on an always-on machine that never sleeps. Not serverless.
+    With a ₹0 budget this is the student's own PC (free cloud always-on hosts need a card or sleep).
 - The dashboard only reads the database, with a read-only database user. It holds no broker, LLM or
   mailbox secrets.
-- Email: Resend. One system address on a Resend-verified domain both sends (Resend API) and
-  receives (Resend Receiving, polled through the API; no public webhook). Sender authentication
-  uses Resend's spf/dkim/dmarc verdicts. (Changed from SMTP + IMAP on 2026-12-09; see docs/DECISIONS.md.)
+- Email: a dedicated Gmail account (MAIL_TRANSPORT=gmail): SMTP to send, IMAP to read, app password.
+  Sender authentication uses the topmost Authentication-Results header from mx.google.com, with DKIM
+  aligned to the From domain. Resend stays available (MAIL_TRANSPORT=resend) but needs an owned
+  domain, which a ₹0 budget excludes. (2026-12-09; see docs/DECISIONS.md.)
 
 ## How to work
 - Build one milestone at a time. Plan first, wait for approval, then implement.

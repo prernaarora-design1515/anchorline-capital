@@ -101,21 +101,25 @@ It uses a broker wrapper with no order methods, and it exits non-zero if any che
   - `scripts/scan_secrets.py` runs in tests and in the pre-commit hook. Enable it with `git config core.hooksPath .githooks`; add `--history` to scan all commits.
 - Every external call has a timeout, bounded retries and a logged outcome. Logs mask secrets.
 
-## Operational checks (run once credentials are in `.env`)
+## Credentials and operational checks
 
-None of these places an order. Each prints evidence and exits non-zero on failure.
+Budget is ₹0: every service runs on its free tier. **[SETUP.md](SETUP.md)** explains where to get each
+credential, where it goes and how to verify it.
 
 | Command | Needs | What it proves |
 |---|---|---|
-| `anchorline alpaca-check` | Alpaca paper keys | Paper account authenticates (read-only account summary); Alpaca/Benzinga news returns items |
-| `anchorline alpaca-check --recheck` | Alpaca paper keys | Re-verifies every `unverified` stored ticker (tradable, active, exchange, price, ADV) and lists the eligible ones |
-| `anchorline copy-db --source sqlite:///anchorline-dev.db` | `DATABASE_URL` = Neon (after `anchorline migrate`) | Copies the M1 evidence with the same IDs, links and UTC timestamps; refuses if the target is not empty or on a different migration; prints per-table counts before/after |
-| `anchorline mail-check [--wait 60]` | Resend key + `MAIL_ADDRESS` on a verified domain | Sends to the system address, finds it through the Receiving API, prints the spf/dkim/dmarc verdicts and header names |
-| `anchorline inbox-sync` | same | Stores new received mail exactly once (keyed on Message-ID); run twice to show `new=0`; a failed retrieve is retried next run |
+| `anchorline env-init` | nothing | Adds every variable missing from `.env` (blank or safe default); never changes existing values |
+| `anchorline check-env [--require worker]` | nothing | Offline: each variable OK / missing / invalid / warning, grouped by provider; never prints values; no network |
+| `anchorline doctor` | all worker credentials | Live check of every connection; places no orders |
+| `anchorline alpaca-check` | Alpaca paper keys | Paper account authenticates (read-only); Alpaca/Benzinga news returns items |
+| `anchorline alpaca-check --recheck` | Alpaca paper keys | Re-verifies every `unverified` stored ticker (tradable, active, exchange, price, ADV) |
+| `anchorline copy-db --source sqlite:///anchorline-dev.db` | `DATABASE_URL` = Neon (after `anchorline migrate`) | Copies the M1 evidence with the same IDs, links and UTC timestamps; refuses a non-empty target |
+| `anchorline mail-check [--wait 60]` | Gmail app password + `MAIL_ADDRESS` (or Resend) | Sends to the system address, reads it back, prints spf/dkim/dmarc and header names |
+| `anchorline inbox-sync` | same | Stores received mail exactly once (keyed on Message-ID); run twice to show `new=0` |
 
 Sender rule used by `inbox-sync` (`email/inbox.py`): From must be exactly one address equal to the
-squad address, `authentication.dkim == "pass"`, `spf != "fail"`, and the authentication block must be
-present. Everything else is stored as not authorised. M6 builds the command handling on top of it.
+squad address; the verdicts must come from Gmail's topmost `mx.google.com` Authentication-Results header
+(or Resend's API); DKIM must pass for the From domain; SPF must not fail. Everything else is stored as not authorised. M6 builds the command handling on top of it.
 
 The M2 plan (signal and decision engine) is in [docs/M2_PLAN.md](docs/M2_PLAN.md) and is not built yet.
 

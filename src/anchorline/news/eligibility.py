@@ -118,20 +118,35 @@ class EligibilityChecker:
         self.session.flush()
         return out
 
+    # Free (Basic) plan: SIP history is allowed when `end` is >= 15 min old (docs.alpaca.markets
+    # about-market-data-api, "latest 15 minutes" restriction). If the account is refused SIP (403),
+    # try `delayed_sip`. IEX is deliberately NOT a fallback: it is ~2.5% of market volume, so the
+    # dollar-volume filter would be meaningless. If no consolidated feed works, symbols stay unverified.
+    BAR_FEEDS = ("sip", "delayed_sip")
+
     def _bars(self, symbols: list[str], headers: dict[str, str]) -> dict[str, list[dict]]:
-        """Daily SIP bars for ~6 weeks. Free plan allows SIP history when `end` is >= 15 min old."""
+        """Daily consolidated bars for ~6 weeks."""
         out: dict[str, list[dict]] = {}
         end = (self.now - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
         start = (self.now - timedelta(days=45)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        feeds = list(getattr(self, "_feeds", self.BAR_FEEDS))
         for i in range(0, len(symbols), 50):
             chunk = symbols[i : i + 50]
             token = None
             for _ in range(10):
                 params = {"symbols": ",".join(chunk), "timeframe": "1Day", "start": start, "end": end,
-                          "feed": "sip", "adjustment": "raw", "limit": "10000"}
+                          "feed": feeds[0], "adjustment": "raw", "limit": "10000"}
                 if token:
                     params["page_token"] = token
-                data = self.f.get_json(BARS_URL, params=params, headers=headers, name="alpaca.bars")
+                try:
+                    data = self.f.get_json(BARS_URL, params=params, headers=headers, name="alpaca.bars")
+                except FetchError as e:
+                    if e.status == 403 and len(feeds) > 1:
+                        feeds.pop(0)  # subscription does not cover this feed; try the next one
+                        self._feeds = tuple(feeds)
+                        token = None
+                        continue
+                    raise
                 for sym, bs in (data.get("bars") or {}).items():
                     out.setdefault(sym, []).extend(bs or [])
                 token = data.get("next_page_token")

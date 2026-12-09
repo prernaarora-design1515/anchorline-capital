@@ -107,10 +107,11 @@ def run_doctor(settings: WorkerSettings, deps: Deps | None = None) -> list[Check
     gemini_factory = d.gemini_client or _default_gemini
     http_get = d.http_get or httpx.get
     engine_factory = d.engine or _default_engine
-    if d.send_mail is None or d.find_mail is None:
-        from anchorline.email import resend_client
-    send_mail = d.send_mail or resend_client.send_email
-    find_mail = d.find_mail or resend_client.find_received_by_subject
+    from anchorline.email import transport
+
+    send_mail = d.send_mail or transport.send_email
+    find_mail = d.find_mail or transport.find_by_subject
+    via = transport.label(settings)
     attempts = settings.http_retry_attempts
     results: list[CheckResult] = []
 
@@ -227,7 +228,7 @@ def run_doctor(settings: WorkerSettings, deps: Deps | None = None) -> list[Check
                 "Automated connectivity check from the Anchorline doctor command. No action needed.",
                 idempotency_key=token,
             )
-            return f"sent to self via Resend from {settings.mail_address} (id {eid})"
+            return f"sent to self via {via} from {settings.mail_address} (id {eid})"
 
         send_res = _run("email_send", email_send)
         results.append(send_res)
@@ -237,10 +238,10 @@ def run_doctor(settings: WorkerSettings, deps: Deps | None = None) -> list[Check
                 raise RuntimeError("skipped: send failed")
             msg = find_mail(settings, token)
             if not msg:
-                raise RuntimeError("probe message not found in Resend received mail within 60 s")
+                raise RuntimeError(f"probe message not found via {via} within 60 s")
             auth = msg.get("authentication") or {}
             verdicts = " ".join(f"{k}={auth.get(k, '?')}" for k in ("spf", "dkim", "dmarc")) if auth else "authentication=null"
-            return f"probe read back via Resend Receiving API; {verdicts}"
+            return f"probe read back via {via}; {verdicts}"
 
         results.append(_run("email_read", email_read))
 

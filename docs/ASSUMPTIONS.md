@@ -71,17 +71,17 @@ Three labels, so nothing optional is silently treated as mandatory:
 | 4 h entry freshness (#13) | Strategy | 4 h intraday; since prior close at the open | policy | optional |
 | **Q2: auto-close positions with no stored reason** (#14) | Safeguard for rules 2 and 3 | close at next safe moment + alert | policy | **yes**: auto-close, or alert only |
 | Stale quote > 60 s blocks entry (#15) | Safeguard | on | policy | no |
-| Sender auth rule: exact From + `dkim=pass` + `spf≠fail`; DMARC not required (#16) | Requirement interpretation ("authenticated email") | as stated | no | **yes**: confirm that `dmarc=gray` (domain policy `p=none`) is acceptable when DKIM passes |
+| Sender auth rule: exact From + `dkim=pass` aligned to the From domain + `spf≠fail`; verdicts from Gmail's topmost `mx.google.com` Authentication-Results (or Resend's); DMARC not required (#16) | Requirement interpretation ("authenticated email") | as stated | no | **yes**: confirm that `dmarc=gray` (domain policy `p=none`) is acceptable when DKIM passes |
 | Fixed recipient allow-list (#17) | Requirement (no email can add recipients) | env list | env only | no |
-| **System mail domain for Resend** (#18) | Requirement (one address that sends and reads; frozen at submission) | none yet | env | **yes, blocking M5/M6**: which domain we verify in Resend |
-| **Q3: worker host** | Safeguard (rule 10, always-on) | Railway Hobby recommended | deploy | **yes** |
+| **System mail address** (#18) | Requirement (one address that sends and reads; frozen at submission) | a new dedicated Gmail account (₹0); Resend needs a paid domain | env | **yes, blocking M5/M6**: create the Gmail account and app password |
+| **Q3: worker host** | Safeguard (rule 10, always-on) | your own PC (₹0; every free cloud host needs a card or sleeps) | deploy | **yes**: confirm the PC can stay on 20:00-02:30 IST, 14-18 Dec |
 | Postgres = existing Neon project, two roles (#19) | Safeguard (dashboard read-only) | as stated | env | no (needs connection strings) |
 | Ingest freshness window 72 h | Safeguard (storage hygiene) | 72 h | `INGEST_MAX_AGE_HOURS` | no |
 | Price ≥ $5 | Strategy (provisional) | $5 | `MIN_PRICE_USD` | optional |
 | 20-day ADV ≥ $25M | Strategy (provisional) | $25M | `MIN_ADV20_USD` | optional |
 | Exchange-listed only, no OTC / warrants / units | Safeguard (liquidity, exit within 3 days) | on | code list | optional |
 | Source trust priors (SEC 0.90, Fed/BLS/BEA 0.95, Benzinga 0.60) | Strategy | as stated | `sources` table; M7 learns `trust_score` | optional |
-| LLM daily budget $5 | Safeguard (cost) | $5/day; stops entries, never exits | `LLM_DAILY_BUDGET_USD` | optional (raise/lower) |
+| Gemini free tier only | Safeguard (₹0 budget) | `LLM_DAILY_BUDGET_USD=0`; per-model request caps; fallback model; quota exhausted stops entries, never exits | `GEMINI_*_RPM/RPD` | set caps from AI Studio |
 | M2 score threshold and weights | Strategy | see `docs/M2_PLAN.md` | policy | **yes**, with the M2 plan |
 | One open position per ticker, no adding | Safeguard (rule 4 and trade counting) | on | policy | optional |
 

@@ -1,5 +1,26 @@
 # Progress
 
+## Zero-spend setup - 2026-12-09 (₹0 budget: free tiers only)
+
+Status labels used from here on:
+**[mock]** implemented and tested with fakes · **[live]** verified against the real free-tier service ·
+**[blocked]** waiting for a credential · **[paid-only]** impossible without paying.
+
+| Item | Status |
+|---|---|
+| Credential readiness: `check-env` (offline, never prints values, derived from `config.py`), `env-init` (fills blanks, never overwrites) | [mock] + run on the real `.env`: 13 blank/default lines added, existing 3 values untouched |
+| `.env.example` grouped by provider, every name read by `config.py`, no secret values (tests enforce all three) | done |
+| SETUP.md: where to get each credential, where it goes, how to verify | done |
+| Gemini free tier: models confirmed "Free of charge"; `LLM_DAILY_BUDGET_USD=0`; quota guard (`signals/quota.py`): per-model RPM/RPD caps, Pacific-day reset, daily-quota 429 blocks a model, billing error disables all calls, fallback model, restart-safe | [mock] (9 tests) · [blocked] live: no Gemini key |
+| Gmail transport (SMTP/IMAP + app password), default `MAIL_TRANSPORT=gmail`; Resend kept | [mock] (14 tests: forged header below Gmail's ignored, other authserv ignored, unaligned DKIM rejected, look-alike domain rejected, display-name spoof, exactly-once, restart, fetch failure retried, read-only IMAP) · [blocked] live: no Gmail account yet |
+| Resend sending to the squad address | [paid-only]: needs an owned domain |
+| Always-on cloud worker | [paid-only] (card or billing required) → the worker runs on your PC |
+| Alpaca bars: `sip` → `delayed_sip` on 403, never IEX volume | [mock] (2 tests) · [blocked] live |
+| M2 plan revised for the free tier (`docs/M2_PLAN.md`) | waiting for your approval |
+
+Tests: **179 passed**. No orders, no Gemini calls, no emails sent.
+
+
 ## M1 operational setup - 2026-12-09 (tooling done; live checks waiting on credentials)
 
 **Built (no orders, no Gemini calls)**
