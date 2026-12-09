@@ -200,14 +200,13 @@ class SignalSettings(IngestSettings):
 
     kill_switch: bool = False
     trading_start_date: date = date(2026, 12, 14)
+    dry_run: bool = True  # M3: true = risk engine runs and records, but no order is ever sent
 
 
 class WorkerSettings(SignalSettings, MailConfig):
     """Everything the always-on worker needs: signal settings plus the mailbox and order switches."""
 
     report_recipients: Annotated[list[str], NoDecode] = Field(default_factory=list)
-
-    dry_run: bool = True
 
     @field_validator("report_recipients", mode="before")
     @classmethod

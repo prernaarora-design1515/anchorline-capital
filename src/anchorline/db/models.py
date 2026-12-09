@@ -122,6 +122,7 @@ class Instrument(Base):
     eligible: Mapped[bool | None] = mapped_column(Boolean)
     reason: Mapped[str | None] = mapped_column(String(64))
     checked_at: Mapped[datetime] = mapped_column(default=utcnow)
+    sector: Mapped[str | None] = mapped_column(String(48))  # M3: broad SIC division from SEC submissions
 
 
 class SourceFetchRun(Base):
@@ -213,6 +214,9 @@ class Decision(Base):
     llm_raw: Mapped[str | None] = mapped_column(Text)
     validation_error: Mapped[str | None] = mapped_column(Text)
     run_id: Mapped[int | None] = mapped_column(ForeignKey("signal_runs.id"))
+    # M3 (migration 0004): every risk check with its numbers, and when the risk engine ruled.
+    risk: Mapped[dict[str, Any] | None]
+    risk_at: Mapped[datetime | None]
 
 
 class Trade(Base):
@@ -244,6 +248,15 @@ class Trade(Base):
     return_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
     spy_return_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # M3 (migration 0004)
+    stop_price: Mapped[Decimal | None] = mapped_column(Money)
+    take_profit_price: Mapped[Decimal | None] = mapped_column(Money)
+    policy_version_id: Mapped[int | None] = mapped_column(ForeignKey("policy_versions.id"))
+    exit_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    protect_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    current_qty: Mapped[Decimal | None] = mapped_column(Money)
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime | None]
 
 
 class Order(Base):
@@ -267,6 +280,33 @@ class Order(Base):
     submitted_at: Mapped[datetime | None]
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
     raw: Mapped[dict[str, Any] | None]
+    purpose: Mapped[str | None] = mapped_column(String(16))  # entry | protect | exit | trim
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"))  # bracket legs
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class Alert(Base):
+    """Something a human should know about (shown in the report and dashboard). Never blocks exits."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (UniqueConstraint("dedup_key", name="uq_alert_dedup"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    dedup_key: Mapped[str] = mapped_column(String(160))
+    kind: Mapped[str] = mapped_column(String(48))
+    severity: Mapped[str] = mapped_column(String(8), default="warn")  # info | warn | critical
+    ticker: Mapped[str | None] = mapped_column(String(16))
+    message: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict[str, Any] | None]
+
+
+class Lease(Base):
+    """A named lock with an expiry, so two worker processes never trade at the same time."""
+
+    __tablename__ = "leases"
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    holder: Mapped[str] = mapped_column(String(128))
+    expires_at: Mapped[datetime]
 
 
 class PortfolioSnapshot(Base):

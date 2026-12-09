@@ -63,13 +63,13 @@ Three labels, so nothing optional is silently treated as mandatory:
 | Long only + account no-shorting config (#6) | Requirement (rule 6) + safeguard (account config) | as stated | no | no |
 | 20 completed trades, never forced (#7) | Requirement (rule 7) | pacing target only, never lowers the threshold | no | no |
 | Stored reason (#8) | Requirement (rule 8) | as stated | no | no |
-| **Q1: no entries after 12:00 ET on 18 Dec** (#9) | Safeguard for rule 9 | 12:00 ET cutoff, flatten from 15:30 ET | `FINAL_DAY_ENTRY_CUTOFF_ET` | **yes**: 12:00 ET, or no entries at all on 18 Dec |
+| **Q1: no entries after 12:00 ET on 18 Dec** (#9) | Safeguard for rule 9 | 12:00 ET cutoff, flatten from 15:30 ET | policy `final_day_entry_cutoff_et` / `final_day_flatten_et` (built M3) | **yes**: 12:00 ET, or no entries at all on 18 Dec |
 | Crash recovery, advisory lock (#10) | Requirement (rule 10) | as stated | no | no |
 | `TRADING_START_DATE` gate (#11) | Safeguard | 2026-12-14 in production | env | no |
 | No entries first 15 / last 30 min (#12) | Strategy | on | policy | optional |
 | Marketable limit orders, whole shares (#12) | Safeguard | on | no | no |
 | 4 h entry freshness (#13) | Strategy | 4 h intraday; since prior close at the open | policy | optional |
-| **Q2: auto-close positions with no stored reason** (#14) | Safeguard for rules 2 and 3 | close at next safe moment + alert | policy | **yes**: auto-close, or alert only |
+| **Q2: auto-close positions with no stored reason** (#14) | Safeguard for rules 2 and 3 | close at next safe moment + alert | policy `close_unexplained_positions` (built M3) | **yes**: auto-close, or alert only |
 | Stale quote > 60 s blocks entry (#15) | Safeguard | on | policy | no |
 | Sender auth rule: exact From + `dkim=pass` aligned to the From domain + `spf≠fail`; verdicts from Gmail's topmost `mx.google.com` Authentication-Results (or Resend's); DMARC not required (#16) | Requirement interpretation ("authenticated email") | as stated | no | **yes**: confirm that `dmarc=gray` (domain policy `p=none`) is acceptable when DKIM passes |
 | Fixed recipient allow-list (#17) | Requirement (no email can add recipients) | env list | env only | no |

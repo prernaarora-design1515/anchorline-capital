@@ -114,6 +114,13 @@ class AlpacaMarketData:
         t = self._get(f"/v2/stocks/{sym}/trades/latest", {"feed": "iex"}, "alpaca.trade").get("trade") or {}
         return q, t
 
+    def quote(self, sym: str):
+        """Latest IEX quote for the M3 risk engine (bid, ask, quote time). Missing fields -> None -> no entry."""
+        from anchorline.risk.engine import Quote
+
+        q = self._get(f"/v2/stocks/{sym}/quotes/latest", {"feed": "iex"}, "alpaca.quote").get("quote") or {}
+        return Quote(bid=q.get("bp") or None, ask=q.get("ap") or None, time=parse_ts(q.get("t")))
+
     def _bar_at(self, sym: str, at: datetime, now: datetime) -> tuple[float | None, datetime | None, str | None]:
         at = ensure_utc(at)
         feeds = list(self._bar_feeds) if ensure_utc(now) - at > SIP_DELAY else ["iex"]

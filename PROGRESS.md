@@ -1,5 +1,30 @@
 # Progress
 
+## M3: Risk engine and execution - 2026-12-09 (mock-tested; live blocked by credentials)
+
+Design and the reasoning behind each limit: [docs/M3_RISK.md](docs/M3_RISK.md). No live order has been placed.
+
+| Item | Status |
+|---|---|
+| Migration `0004` (risk result on decisions, trade protection fields, alerts, leases, sectors) | **mock-tested**: up/down/up on a copy of the dev DB, applied to the dev DB (530 news items intact), Postgres SQL rendered offline. Neon **blocked by credentials** |
+| Versioned risk policy with hard bounds (no email can loosen pilot rules) | **mock-tested** |
+| Risk engine: 8% target, 10% cap, 10% cash floor on cash minus open buys, max positions, buys/day, sector 25%, risk 0.75%/trade, price/liquidity, spread, quote age, chase, proposal age, one position per ticker, daily-loss and drawdown breakers, kill switch, entry window, final-day cutoff | **mock-tested** (pure function, every check recorded with value and limit) |
+| Bracket entry (whole shares, marketable limit, stop at the broker), deterministic ids | **mock-tested** (fake broker); live **blocked by credentials** |
+| Two proposals together, restart mid-order, lost submit, duplicate id, lease between two workers | **mock-tested** |
+| Partial fill -> OCO protection, unfilled entry cancel, broker reject, halted exit retry + alert | **mock-tested**; OCO shape unverified live |
+| Exits: stop, target, 3rd session (calendar, holidays), final-day flatten, cancel-then-sell, trim above 9.5% | **mock-tested** |
+| Reconcile: unexplained position alert + close (or alert only), broker-flat trade closed from fills | **mock-tested** |
+| Dry run, kill switch (exits still run), replay proposals never traded | **mock-tested** |
+| Sector from SEC SIC code | **mock-tested** (httpx mock); live SEC call works without keys but not yet run |
+| `anchorline execute --demo` (scripted model + fake broker, entry to day-3 exit) | **mock-tested** |
+| `anchorline execute` live, `configure-account --apply` | **blocked by credentials**; `--apply` also needs your approval (account setting change) |
+| One small order in the development account, then close it (M3 "done when") | **blocked by credentials and your approval** |
+| Paid-only items | none |
+
+Evidence: `pytest` 349 passed; secret scan 0 findings. A bug found while testing and fixed: closing an
+unexplained position did not cancel the live legs of an already-filled bracket, so the broker would have
+refused the sell every cycle. Open orders are now listed flat (legs included) and cancelled first.
+
 ## M2: Signal and decision engine - 2026-12-09 (mock-tested; live blocked by credentials)
 
 Plan approved ("Approve, start M2") with the defaults in docs/M2_PLAN.md. M2 only proposes; no order code

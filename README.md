@@ -38,7 +38,9 @@ src/anchorline/
   web/           dashboard app
   news/          M1 ingestion: sources/, feeds, timeparse, tickers, eligibility, dedup, ingest
   signals/       M2 funnel: rules, Gemini triage/decision (free tier), market context, score, proposals
-  risk/ execution/ learning/ reports/   (later milestones)
+  risk/          M3 policy (versioned, hard-bounded), pure risk engine, SEC sectors
+  execution/     M3 broker interface, Alpaca paper adapter, fake broker, executor
+  learning/ reports/   (later milestones)
 migrations/      Alembic
 scripts/         read-only role SQL, secret scanner
 app.py           Vercel entrypoint
@@ -136,6 +138,17 @@ anchorline signals                   # live mode: needs ALPACA_* and GEMINI_API_
 anchorline signals --replay-hours 24 # replay recent stored news (mode=replay; never traded)
 ```
 
+
+## Risk and execution (M3)
+
+Details and the reasoning for every limit: [docs/M3_RISK.md](docs/M3_RISK.md). `DRY_RUN=true` by default.
+
+```
+anchorline execute --demo           # offline: scripted model, fake prices, FAKE broker, entry to day-3 exit
+anchorline execute                  # one live cycle on the PAPER account (reconcile, exits, risk, entries)
+anchorline policy                   # the risk limits in force
+anchorline configure-account        # read no_shorting / margin; --apply sets them (ask first)
+```
 
 ## News sources (M1)
 

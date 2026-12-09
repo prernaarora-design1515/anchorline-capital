@@ -83,7 +83,7 @@ def demo_settings():
     return SimpleNamespace(**{n: WorkerSettings.model_fields[n].default for n in names})
 
 
-def run_demo(settings=None) -> tuple[sessionmaker, RunReport, QuotaGuard]:
+def run_demo(settings=None, mode: str = "replay") -> tuple[sessionmaker, RunReport, QuotaGuard]:
     settings = settings or demo_settings()
     eng = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     Base.metadata.create_all(eng)
@@ -112,5 +112,5 @@ def run_demo(settings=None) -> tuple[sessionmaker, RunReport, QuotaGuard]:
                              "GLOW": _ctx("GLOW", 20.0, 20.0)})
     settings.gemini_triage_rpm = settings.gemini_decision_rpm = 1000
     guard = QuotaGuard(sf, settings, now=lambda: DEMO_NOW)
-    rep = run_signals(sf, settings, ScriptedLlm(), market, now=DEMO_NOW, mode="replay", guard=guard)
+    rep = run_signals(sf, settings, ScriptedLlm(), market, now=DEMO_NOW, mode=mode, guard=guard)
     return sf, rep, guard

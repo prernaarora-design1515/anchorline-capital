@@ -139,6 +139,77 @@ def signals(
 
 
 @cli.command()
+def execute(
+    demo: bool = typer.Option(False, help="Offline demo: scripted model, fake prices, FAKE broker; no credentials."),
+) -> None:
+    """M3: one execution cycle (reconcile, manage exits, risk-check and submit entries) on the PAPER account.
+
+    With DRY_RUN=true (the default) the risk engine runs and records everything but sends no order.
+    """
+    from anchorline.log import configure_logging
+
+    configure_logging("WARNING")
+    if demo:
+        from anchorline.execution.demo import run_exec_demo
+
+        typer.echo("OFFLINE DEMO - scripted stand-in for Gemini, fake prices, FAKE broker, in-memory database.")
+        for line in run_exec_demo():
+            typer.echo(line)
+        return
+    from anchorline.broker.alpaca import build_trading_client
+    from anchorline.execution.broker import AlpacaBroker
+    from anchorline.execution.executor import ExecConfig, Executor
+    from anchorline.news.http import Fetcher
+    from anchorline.risk.sectors import fetch_sector
+    from anchorline.signals.market import AlpacaMarketData
+
+    s = _settings("signals")
+    sf = _session_factory(s)
+    broker = AlpacaBroker(build_trading_client(s), attempts=s.http_retry_attempts)  # paper URL enforced inside
+    fetcher = Fetcher(user_agent=s.edgar_user_agent, timeout=s.http_timeout_seconds, attempts=s.http_retry_attempts)
+    md = AlpacaMarketData(s, fetcher)
+    cfg = ExecConfig(dry_run=s.dry_run, kill_switch=s.kill_switch, trading_start_date=s.trading_start_date,
+                     environment=s.environment)
+    typer.echo(f"PAPER account. DRY_RUN={s.dry_run} KILL_SWITCH={s.kill_switch}")
+    rep = Executor(sf, broker, cfg, quote=md.quote, sector_lookup=lambda cik: fetch_sector(fetcher, cik)).cycle()
+    typer.echo("Counts: " + (", ".join(f"{k}={v}" for k, v in sorted(rep.counts.items())) or "none"))
+    for e in rep.events:
+        typer.echo(f"  - {e}")
+
+
+@cli.command("configure-account")
+def configure_account(
+    apply: bool = typer.Option(False, "--apply", help="Actually change the paper account settings (asks nothing)."),
+) -> None:
+    """Show (and with --apply, set) no_shorting=true and max_margin_multiplier=1 on the PAPER account."""
+    from anchorline.broker.alpaca import build_trading_client
+
+    s = _settings("signals")
+    c = build_trading_client(s)
+    cfg = c.get_account_configurations()
+    typer.echo(f"now: no_shorting={cfg.no_shorting} max_margin_multiplier={cfg.max_margin_multiplier}")
+    if not apply:
+        typer.echo("Read only. Re-run with --apply to set no_shorting=true, max_margin_multiplier=1.")
+        return
+    cfg.no_shorting, cfg.max_margin_multiplier = True, "1"
+    new = c.set_account_configurations(cfg)
+    typer.echo(f"set: no_shorting={new.no_shorting} max_margin_multiplier={new.max_margin_multiplier}")
+
+
+@cli.command()
+def policy() -> None:
+    """Show the risk policy in force (version, origin, every limit)."""
+    from anchorline.risk.policy import current
+
+    s = _settings("ingest")
+    with _session_factory(s)() as db:
+        pol, pid = current(db)
+    typer.echo(f"policy_versions.id={pid}")
+    for k, v in pol.model_dump(mode="json").items():
+        typer.echo(f"  {k} = {v}")
+
+
+@cli.command()
 def migrate() -> None:
     """Apply database migrations (needs DATABASE_URL, read/write, direct host)."""
     from pathlib import Path
