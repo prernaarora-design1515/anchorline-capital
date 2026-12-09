@@ -1,0 +1,4 @@
+#!/bin/sh
+# Blocks commits that look like they contain secrets. Enable with: git config core.hooksPath .githooks
+PY=".venv/Scripts/python.exe"; [ -x "$PY" ] || PY=".venv/bin/python"; [ -x "$PY" ] || PY="python3"
+exec "$PY" scripts/scan_secrets.py

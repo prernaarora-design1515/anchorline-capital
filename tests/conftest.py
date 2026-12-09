@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+import pytest
+
+from anchorline.config import WorkerSettings
+
+WORKER_ENV = {
+    "ALPACA_BASE_URL": "https://paper-api.alpaca.markets",
+    "ALPACA_API_KEY_ID": "test-key-id",
+    "ALPACA_API_SECRET_KEY": "test-secret",
+    "ANTHROPIC_API_KEY": "test-anthropic",
+    "MAIL_ADDRESS": "system@example.test",
+    "MAIL_APP_PASSWORD": "test-app-password",
+    "REPORT_RECIPIENTS": "a@example.test, b@example.test",
+    "DATABASE_URL": "sqlite://",
+}
+
+
+@pytest.fixture(autouse=True)
+def _isolate_env(monkeypatch, tmp_path):
+    """Tests never read the developer's real .env or environment."""
+    monkeypatch.chdir(tmp_path)  # no .env here
+    import os
+
+    for k in list(os.environ):
+        if k.upper() in {*WORKER_ENV, "DATABASE_URL_READONLY", "DRY_RUN", "KILL_SWITCH", "ENVIRONMENT"}:
+            monkeypatch.delenv(k, raising=False)
+
+
+@pytest.fixture
+def worker_env(monkeypatch):
+    for k, v in WORKER_ENV.items():
+        monkeypatch.setenv(k, v)
+    return WORKER_ENV
+
+
+@pytest.fixture
+def settings(worker_env) -> WorkerSettings:
+    return WorkerSettings()

@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "anchorline"
+version = "0.1.0"
+description = "Anchorline Capital news-driven paper-trading pilot"
+requires-python = ">=3.12,<3.13"
+# Base dependencies are what the Vercel dashboard needs, and nothing more.
+# Vercel installs these; it must never get broker, LLM or mail libraries.
+dependencies = [
+    "fastapi==0.166.0",
+    "jinja2==3.1.6",
+    "sqlalchemy==2.0.59",  # 2.1.x C-extension DLL blocked by Windows App Control on dev machine
+    "psycopg[binary]==3.2.13",  # 3.3.x binary DLL blocked likewise
+    "pydantic-settings==2.16.4",
+    "structlog==26.1.0",
+    "tzdata==2026.6",  # IANA zones for IST/ET on hosts without system tzdata
+]
+
+[project.optional-dependencies]
+# The always-on worker (scheduler, trading, email) and the doctor command.
+worker = [
+    "alembic==1.20.1",
+    "alpaca-py==0.45.0",
+    # alpaca-py imports pandas. pandas 3.x native DLLs are blocked by Windows
+    # Application Control on the dev machine; 2.3.x works on both Windows and Linux.
+    "pandas>=2.3,<3",
+    "anthropic==2.18.0",
+    "httpx==0.29.0",
+    "tenacity==9.2.1",
+    "typer==0.29.3",
+    "uvicorn==0.56.0",
+]
+dev = [
+    "pytest==9.2.0",
+]
+
+[project.scripts]
+anchorline = "anchorline.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"

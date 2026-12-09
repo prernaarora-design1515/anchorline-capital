@@ -1,0 +1,10 @@
+.venv
+tests
+migrations
+scripts
+docs
+Dockerfile
+railway.json
+alembic.ini
+*.md
+!README.md

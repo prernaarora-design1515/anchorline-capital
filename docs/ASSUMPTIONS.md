@@ -1,0 +1,45 @@
+# Assumptions and defaults (M0, proposed — awaiting approval)
+
+Each item: the ambiguity, then the default we will code. "Cautious" means: when unsure, do not open a position; exits always run.
+
+## Pilot rules
+
+| # | Ambiguity | Proposed default |
+|---|---|---|
+| 1 | Rule 1, paper only: what counts as "the trading base URL"? | `ALPACA_BASE_URL` must equal `https://paper-api.alpaca.markets` exactly (trailing slash and `/v2` stripped before comparing). The alpaca-py client is also built with `paper=True`. The worker and `doctor` exit non-zero before any network call if either check fails. No env var or email can override this. |
+| 2 | Rule 2, "specific, linkable news event": which sources count? | A buy must reference ≥1 stored `news_items` row with an http(s) URL, a source, and a verified publish time no older than the freshness window (item 13). The URL is not fetched live at order time. |
+| 3 | Rule 3, "sold within 3 trading days", with the entry day as day 1 | Deadline = the close of the 3rd Alpaca-calendar trading session, counting the entry session. Time exits start at close − 30 min. If the order is unfilled by close − 10 min, switch to a market order. Early closes come from the calendar. |
+| 4 | Rule 4, 10% of portfolio equity: what is "equity"? | Alpaca `equity` at check time (not the starting $100k). Exposure = position market value plus open buy orders at their limit price. New size ≤ 8% of equity. If a position drifts above 9.5%, trim it back to 8%. |
+| 5 | Rule 5, cash | Spendable = `cash` − notional of open buy orders − 10% × equity. `buying_power` is never read for sizing. A buy that would push spendable below 0 is resized down or rejected. |
+| 6 | Rule 6, long only | Set the account config to `no_shorting=true` and `max_margin_multiplier=1` if the API allows it (check against current docs in M3). The code also rejects any sell larger than the held quantity, plus options, crypto and non-`us_equity` assets. |
+| 7 | Rule 7, what is a "completed trade"? | A ticker's buy fill or fills plus the sells that bring it back to 0 shares. Trims do not count as separate trades. The count is a pacing target and never lowers the decision threshold. |
+| 8 | Rule 8, the stored reason | Each trade row links its decision row: headline, source, URL, published_at (UTC), thesis, invalidation, planned exit date, stop and target. All are stored before the order is sent. |
+| 9 | Rule 9, flat before the final close on 18 Dec | Flatten everything from 15:30 ET on 18 Dec. **Default: no new entries on 18 Dec after 12:00 ET.** Half a session still allows a same-day exit without rushing. See the open question below. |
+| 10 | Rule 10, no human input; recovery | One worker process. Jobs take a Postgres advisory lock. On boot: reconcile with the broker, then run any overdue exits, then resume. |
+| 11 | Grading window vs development | Before 14 Dec the system trades the development paper account. A `TRADING_START_DATE=2026-12-14` gate blocks entries before that date in production config (exits are never gated). |
+| 12 | Order type and hours | Regular session only. Whole shares. Marketable limit buys (ask + small buffer). No entries in the first 15 minutes after the open or the last 30 minutes before the close. |
+| 13 | Staleness | Reject items with no machine-readable publish time. Intraday entries need news published < 4 h ago. At the open, items published since the previous close are allowed. Thresholds live in config/policy. |
+| 14 | Positions with no recorded reason (manual, leftover, or reconcile mismatch) | Alert by email. Close the position at the next safe moment, because keeping it would break rules 2 and 3. |
+| 15 | Prices for checks | Use the latest quote from the Alpaca market-data endpoint. If the quote is missing or older than 60 s, do not enter, but still allow exits. |
+
+## Email and safety
+
+| # | Ambiguity | Proposed default |
+|---|---|---|
+| 16 | "Authenticated" email from the squad address | The From addr-spec must exactly equal `squad_1@pg27.mesaschool.co` **and** our provider's `Authentication-Results` must show `dmarc=pass` (or spf/dkim pass aligned to that domain). How Google Groups rewrites headers gets checked in M6. |
+| 17 | Report recipients | A fixed allow-list from env. In development it is a test address. At M10 it becomes the squad address only. No email can add a recipient. |
+| 18 | The system mailbox | A new dedicated Gmail account with 2-Step Verification and an app password: SMTP 587 STARTTLS and IMAP 993. The address is frozen at submission. |
+
+## Infra
+
+| # | Ambiguity | Proposed default |
+|---|---|---|
+| 19 | Database | Hosted Postgres with a pooled endpoint, which serverless needs. Two roles: `anchorline_app` (read/write, worker only) and `anchorline_ro` (SELECT only, Vercel only). |
+| 20 | Tests without Docker (not installed locally) | Unit tests use fakes plus SQLite where the SQL is portable. Postgres-specific tests run against a separate dev database or branch when `TEST_DATABASE_URL` is set. |
+| 21 | Model IDs and prices | Kept in config. Values get checked against Anthropic's docs when M2 first uses them, not guessed now. |
+| 22 | Time | Stored as UTC `timestamptz`. Shown in IST and ET. Market days and hours come from Alpaca `/v2/clock` and `/v2/calendar` only. |
+
+## Open questions for you
+- **Q1 (item 9):** Entry cutoff on 18 Dec. Is 12:00 ET OK, or none at all that day (stricter, fewer trades)?
+- **Q2 (item 14):** Should unexplained positions be closed automatically, or only alerted?
+- **Q3:** Which worker host and Postgres provider (see the M0 plan)?
