@@ -222,6 +222,66 @@ def job_runs(hours: float = typer.Option(24, help="Show runs started in the last
             typer.echo(f"    error: {r.error[:300]}")
 
 
+@cli.command("env-set")
+def env_set(
+    key: str = typer.Argument(..., help="Variable name, e.g. DATABASE_URL"),
+    from_clipboard: bool = typer.Option(False, "--from-clipboard", help="Read the value from the clipboard."),
+    env_file: str = typer.Option(".env", help="File to update."),
+) -> None:
+    """Write one secret into .env WITHOUT printing it (clipboard or hidden prompt). Backs up to .env.bak."""
+    import getpass
+    from pathlib import Path
+
+    from anchorline.ops.envfile import clean_value, mask_url, read_clipboard, set_env_value, validate
+    from anchorline.ops.readiness import GROUPS
+
+    known = set(GROUPS)
+    if known and key not in known:
+        typer.echo(f"Unknown variable {key}. Known: {', '.join(sorted(known))}", err=True)
+        raise typer.Exit(2)
+    raw = read_clipboard() if from_clipboard else getpass.getpass(f"{key} (input hidden): ")
+    value = clean_value(raw)
+    if not value or any(ch in value for ch in ("\n", "\r", " ")):
+        typer.echo("Nothing usable found (empty, or more than one line). Copy just the value and retry.", err=True)
+        raise typer.Exit(2)
+    problem = validate(key, value)
+    shown = mask_url(value) if "://" in value else f"<{len(value)} characters>"
+    if problem:
+        typer.echo(f"Not written: {problem}. Value looked like: {shown}", err=True)
+        raise typer.Exit(2)
+    backup = set_env_value(Path(env_file), key, value)
+    typer.echo(f"{key} written to {env_file} as {shown}" + (f" (previous file saved as {backup.name})" if backup else ""))
+
+
+@cli.command("db-check")
+def db_check_cmd(
+    readonly: bool = typer.Option(False, help="Check DATABASE_URL_READONLY instead of DATABASE_URL."),
+) -> None:
+    """Connect to the configured database once and report facts that contain no secret."""
+    from anchorline.ops.envfile import db_check, mask_url
+    from anchorline.ops.readiness import load_values
+    from pathlib import Path
+
+    key = "DATABASE_URL_READONLY" if readonly else "DATABASE_URL"
+    url = load_values(Path(".env")).get(key, "")
+    if not url:
+        typer.echo(f"{key} is not set.", err=True)
+        raise typer.Exit(2)
+    if url.startswith("sqlite"):
+        typer.echo(f"{key} points at local SQLite, not Postgres.")
+        raise typer.Exit(1)
+    typer.echo(f"Connecting to {mask_url(url)} ...")
+    try:
+        info = db_check(url)
+    except Exception as e:  # noqa: BLE001 - message may contain the host, never the password
+        msg = str(e).replace(url, mask_url(url))
+        typer.echo(f"FAILED: {type(e).__name__}: {msg[:300]}", err=True)
+        raise typer.Exit(1)
+    for k, v in info.items():
+        typer.echo(f"  {k}: {v}")
+    typer.echo("Connection OK.")
+
+
 @cli.command()
 def migrate() -> None:
     """Apply database migrations (needs DATABASE_URL, read/write, direct host)."""
