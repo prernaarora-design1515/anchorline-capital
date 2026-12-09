@@ -39,11 +39,11 @@ class Deps:
 
     trading_client: Callable[[WorkerSettings], Any] | None = None
     news_client: Callable[[WorkerSettings], Any] | None = None
-    anthropic_client: Callable[[WorkerSettings], Any] | None = None
+    gemini_client: Callable[[WorkerSettings], Any] | None = None
     http_get: Callable[..., Any] | None = None
     engine: Callable[[str], Any] | None = None
     send_mail: Callable[..., str] | None = None
-    find_mail: Callable[..., str | None] | None = None
+    find_mail: Callable[..., dict | None] | None = None
     skip: set[str] = field(default_factory=set)
 
 
@@ -78,11 +78,16 @@ def _default_news_client(s: WorkerSettings):
     return c
 
 
-def _default_anthropic(s: WorkerSettings):
-    import anthropic
+def _default_gemini(s: WorkerSettings):
+    from google import genai
+    from google.genai import types
 
-    return anthropic.Anthropic(
-        api_key=s.anthropic_api_key.get_secret_value(), timeout=s.http_timeout_seconds, max_retries=2
+    # SDK retries are off (attempts=1); call_with_retry gives bounded, logged retries instead.
+    return genai.Client(
+        api_key=s.gemini_api_key.get_secret_value(),
+        http_options=types.HttpOptions(
+            timeout=int(s.http_timeout_seconds * 1000), retry_options=types.HttpRetryOptions(attempts=1)
+        ),
     )
 
 
@@ -99,13 +104,13 @@ def run_doctor(settings: WorkerSettings, deps: Deps | None = None) -> list[Check
     d = deps or Deps()
     trading_factory = d.trading_client or _default_trading_client
     news_factory = d.news_client or _default_news_client
-    anthropic_factory = d.anthropic_client or _default_anthropic
+    gemini_factory = d.gemini_client or _default_gemini
     http_get = d.http_get or httpx.get
     engine_factory = d.engine or _default_engine
     if d.send_mail is None or d.find_mail is None:
-        from anchorline.email import transport
-    send_mail = d.send_mail or transport.send_message
-    find_mail = d.find_mail or transport.find_by_subject
+        from anchorline.email import resend_client
+    send_mail = d.send_mail or resend_client.send_email
+    find_mail = d.find_mail or resend_client.find_received_by_subject
     attempts = settings.http_retry_attempts
     results: list[CheckResult] = []
 
@@ -182,14 +187,15 @@ def run_doctor(settings: WorkerSettings, deps: Deps | None = None) -> list[Check
     results.append(_run("sec_edgar", edgar))
 
     def llm() -> str:
-        client = anthropic_factory(settings)
+        # models.get reads model metadata only; it runs no generation (no tokens).
+        client = gemini_factory(settings)
         found = []
-        for model in (settings.anthropic_model_triage, settings.anthropic_model_decision):
-            info = call_with_retry(f"anthropic.models.retrieve:{model}", lambda m=model: client.models.retrieve(m), attempts=attempts)
-            found.append(getattr(info, "id", model))
-        return "API key valid; models available: " + ", ".join(found) + " (no tokens spent)"
+        for model in (settings.gemini_model_triage, settings.gemini_model_decision):
+            info = call_with_retry(f"gemini.models.get:{model}", lambda m=model: client.models.get(model=m), attempts=attempts)
+            found.append(str(getattr(info, "name", model)).removeprefix("models/"))
+        return "API key valid; models available: " + ", ".join(found) + " (no generation call)"
 
-    results.append(_run("anthropic", llm))
+    results.append(_run("gemini", llm))
 
     def database() -> str:
         eng = engine_factory(settings.sqlalchemy_url)
@@ -214,18 +220,14 @@ def run_doctor(settings: WorkerSettings, deps: Deps | None = None) -> list[Check
         token = f"anchorline-doctor-{uuid.uuid4().hex[:12]}"
 
         def email_send() -> str:
-            mid = call_with_retry(
-                "smtp.send",
-                lambda: send_mail(
-                    settings,
-                    [settings.mail_address],
-                    token,
-                    "Automated connectivity check from the Anchorline doctor command. No action needed.",
-                    headers={"X-Anchorline-Kind": "doctor"},
-                ),
-                attempts=attempts,
+            eid = send_mail(
+                settings,
+                [settings.mail_address],
+                token,
+                "Automated connectivity check from the Anchorline doctor command. No action needed.",
+                idempotency_key=token,
             )
-            return f"sent to self via {settings.smtp_host}:{settings.smtp_port} ({mid})"
+            return f"sent to self via Resend from {settings.mail_address} (id {eid})"
 
         send_res = _run("email_send", email_send)
         results.append(send_res)
@@ -233,10 +235,12 @@ def run_doctor(settings: WorkerSettings, deps: Deps | None = None) -> list[Check
         def email_read() -> str:
             if not send_res.ok:
                 raise RuntimeError("skipped: send failed")
-            folder = find_mail(settings, token)
-            if not folder:
-                raise RuntimeError(f"probe message not found via {settings.imap_host} within 60 s")
-            return f"probe message read back via IMAP {settings.imap_host}:{settings.imap_port} in {folder}"
+            msg = find_mail(settings, token)
+            if not msg:
+                raise RuntimeError("probe message not found in Resend received mail within 60 s")
+            auth = msg.get("authentication") or {}
+            verdicts = " ".join(f"{k}={auth.get(k, '?')}" for k in ("spf", "dkim", "dmarc")) if auth else "authentication=null"
+            return f"probe read back via Resend Receiving API; {verdicts}"
 
         results.append(_run("email_read", email_read))
 

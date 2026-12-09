@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<rss version="2.0">
+    <channel>
+        <title>FRB: Press Release - All Releases</title>
+        <link><![CDATA[https://www.federalreserve.gov/feeds/feeds.htm]]></link>
+        <description><![CDATA[All recent press releases from the Federal Reserve Board]]></description>
+        <language>en</language>
+        <item>
+            <title>Federal Reserve Board announces approval of application by First Bancorp</title>
+            <link><![CDATA[https://www.federalreserve.gov/newsevents/pressreleases/orders20261204a.htm]]></link>
+            <guid><![CDATA[https://www.federalreserve.gov/newsevents/pressreleases/orders20261204a.htm]]></guid>
+            <description><![CDATA[Federal Reserve Board announces approval of application by First Bancorp]]></description>
+            <category>Orders on Banking Applications</category>
+            <pubDate><![CDATA[Fri, 4 Dec 2026 21:30:00 GMT]]></pubDate>    
+        </item>
+<item>
+            <title>Federal Reserve Board finalizes rule that will allow U.S. banks and credit unions to use intermediaries to transfer funds through the FedNow® Service, the Federal Reserve’s instant payments infrastructure</title>
+            <link><![CDATA[https://www.federalreserve.gov/newsevents/pressreleases/other20261201a.htm]]></link>
+            <guid><![CDATA[https://www.federalreserve.gov/newsevents/pressreleases/other20261201a.htm]]></guid>
+            <description><![CDATA[Federal Reserve Board finalizes rule that will allow U.S. banks and credit unions to use intermediaries to transfer funds through the FedNow&reg; Service, the Federal Reserve’s instant payments infrastructure]]></description>
+            <category>Other Announcements</category>
+            <pubDate><![CDATA[Tue, 1 Dec 2026 21:00:00 GMT]]></pubDate>    
+        </item>
+    </channel>
+</rss>

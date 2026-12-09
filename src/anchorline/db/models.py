@@ -53,11 +53,18 @@ class Source(Base):
     last_error_at: Mapped[datetime | None]
     last_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # M1 health fields
+    last_attempt_at: Mapped[datetime | None]
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    last_items_new: Mapped[int | None] = mapped_column(Integer)
 
 
 class NewsItem(Base):
     __tablename__ = "news_items"
-    __table_args__ = (UniqueConstraint("source_id", "url", name="uq_news_source_url"),)
+    __table_args__ = (
+        UniqueConstraint("source_id", "url", name="uq_news_source_url"),
+        UniqueConstraint("source_id", "external_id", name="uq_news_source_external_id"),
+    )
     id: Mapped[int] = mapped_column(PK, primary_key=True)
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
     external_id: Mapped[str | None] = mapped_column(String(200))
@@ -67,11 +74,72 @@ class NewsItem(Base):
     body: Mapped[str | None] = mapped_column(Text)
     tickers: Mapped[dict[str, Any]] = mapped_column(default=dict)  # {"symbols": [...]}
     event_type: Mapped[str | None] = mapped_column(String(64))
-    published_at: Mapped[datetime]
+    # NULL only on rejected rows (no verifiable publish time); accepted rows always have it.
+    published_at: Mapped[datetime | None]
     fetched_at: Mapped[datetime] = mapped_column(default=utcnow)
     # Same story across sources shares a dedup_group; every URL is kept as its own row.
     dedup_group: Mapped[str | None] = mapped_column(String(64), index=True)
     raw: Mapped[dict[str, Any] | None]
+    # M1 additions
+    canonical_url: Mapped[str | None] = mapped_column(Text, index=True)
+    content_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    scope: Mapped[str] = mapped_column(String(16), default="company")  # company | macro
+    status: Mapped[str] = mapped_column(String(16), default="accepted", index=True)  # accepted | rejected
+    reject_reason: Mapped[str | None] = mapped_column(String(64))
+    published_at_raw: Mapped[str | None] = mapped_column(String(64))
+    meta: Mapped[dict[str, Any] | None]
+
+
+class NewsItemTicker(Base):
+    """Tickers a news item refers to, with the eligibility verdict at ingest time."""
+
+    __tablename__ = "news_item_tickers"
+    __table_args__ = (UniqueConstraint("news_item_id", "symbol", name="uq_news_item_ticker"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    news_item_id: Mapped[int] = mapped_column(ForeignKey("news_items.id"), index=True)
+    symbol: Mapped[str] = mapped_column(String(16), index=True)
+    cik: Mapped[str | None] = mapped_column(String(10))
+    eligible: Mapped[bool | None] = mapped_column(Boolean)  # None = not verified (no Alpaca keys)
+    ineligible_reason: Mapped[str | None] = mapped_column(String(64))
+
+
+class Instrument(Base):
+    """Daily cache of tradability and liquidity per symbol."""
+
+    __tablename__ = "instruments"
+    __table_args__ = (UniqueConstraint("symbol", "as_of", name="uq_instrument_symbol_day"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(16), index=True)
+    as_of: Mapped[date] = mapped_column(Date)
+    cik: Mapped[str | None] = mapped_column(String(10))
+    name: Mapped[str | None] = mapped_column(Text)
+    exchange: Mapped[str | None] = mapped_column(String(16))
+    asset_class: Mapped[str | None] = mapped_column(String(16))
+    status: Mapped[str | None] = mapped_column(String(16))
+    alpaca_tradable: Mapped[bool | None] = mapped_column(Boolean)
+    last_close: Mapped[Decimal | None] = mapped_column(Money)
+    adv20_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 2))
+    eligible: Mapped[bool | None] = mapped_column(Boolean)
+    reason: Mapped[str | None] = mapped_column(String(64))
+    checked_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class SourceFetchRun(Base):
+    """One row per fetch of one source: the health history."""
+
+    __tablename__ = "source_fetch_runs"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"), index=True)
+    started_at: Mapped[datetime] = mapped_column(default=utcnow)
+    finished_at: Mapped[datetime | None]
+    ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    skipped: Mapped[bool] = mapped_column(Boolean, default=False)
+    items_seen: Mapped[int] = mapped_column(Integer, default=0)
+    items_new: Mapped[int] = mapped_column(Integer, default=0)
+    items_dup: Mapped[int] = mapped_column(Integer, default=0)
+    items_rejected: Mapped[int] = mapped_column(Integer, default=0)
+    items_malformed: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class PolicyVersion(Base):

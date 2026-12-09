@@ -27,9 +27,9 @@ worker = [
     # alpaca-py imports pandas. pandas 3.x native DLLs are blocked by Windows
     # Application Control on the dev machine; 2.3.x works on both Windows and Linux.
     "pandas>=2.3,<3",
-    "anthropic==2.18.0",
+    "google-genai==3.8.0",
     "httpx==0.29.0",
-    "tenacity==9.2.1",
+    "tenacity==9.1.4",
     "typer==0.29.3",
     "uvicorn==0.56.0",
 ]

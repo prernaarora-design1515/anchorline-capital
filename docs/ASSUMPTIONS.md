@@ -26,9 +26,9 @@ Each item: the ambiguity, then the default we will code. "Cautious" means: when 
 
 | # | Ambiguity | Proposed default |
 |---|---|---|
-| 16 | "Authenticated" email from the squad address | The From addr-spec must exactly equal `squad_1@pg27.mesaschool.co` **and** our provider's `Authentication-Results` must show `dmarc=pass` (or spf/dkim pass aligned to that domain). How Google Groups rewrites headers gets checked in M6. |
+| 16 | "Authenticated" email from the squad address | The From addr-spec must exactly equal `squad_1@pg27.mesaschool.co` **and** Resend's `authentication` verdicts (from the receiving server, not forgeable headers) must show `dkim=pass` (Resend reports `pass` only when the signing domain matches From), `spf` not `fail`, and must not be null. `dmarc=pass` is NOT required: the squad domain publishes DMARC `p=none`, which Resend reports as `gray` even for genuine mail (DNS checked 2026-12-09). A live test in M6 confirms the real verdicts and whether the address is a group that rewrites From. *(Updated 2026-12-09, see DECISIONS.md.)* |
 | 17 | Report recipients | A fixed allow-list from env. In development it is a test address. At M10 it becomes the squad address only. No email can add a recipient. |
-| 18 | The system mailbox | A new dedicated Gmail account with 2-Step Verification and an app password: SMTP 587 STARTTLS and IMAP 993. The address is frozen at submission. |
+| 18 | The system mailbox | One address on a domain verified in Resend, used both to send (Resend API) and to receive (Resend Receiving, polled). The address is frozen at submission. *(Updated 2026-12-09: was Gmail SMTP/IMAP.)* |
 
 ## Infra
 
@@ -36,7 +36,7 @@ Each item: the ambiguity, then the default we will code. "Cautious" means: when 
 |---|---|---|
 | 19 | Database | Hosted Postgres with a pooled endpoint, which serverless needs. Two roles: `anchorline_app` (read/write, worker only) and `anchorline_ro` (SELECT only, Vercel only). |
 | 20 | Tests without Docker (not installed locally) | Unit tests use fakes plus SQLite where the SQL is portable. Postgres-specific tests run against a separate dev database or branch when `TEST_DATABASE_URL` is set. |
-| 21 | Model IDs and prices | Kept in config. Values get checked against Anthropic's docs when M2 first uses them, not guessed now. |
+| 21 | Model IDs and prices | Kept in config. Gemini defaults `gemini-3.5-flash-lite` (triage) and `gemini-3.8-flash` (decision) with prices from Google's pricing page on 2026-12-09; M2 re-checks them before first use. *(Updated 2026-12-09: was Anthropic.)* |
 | 22 | Time | Stored as UTC `timestamptz`. Shown in IST and ET. Market days and hours come from Alpaca `/v2/clock` and `/v2/calendar` only. |
 
 ## Open questions for you

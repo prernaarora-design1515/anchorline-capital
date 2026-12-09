@@ -4,8 +4,10 @@ An unattended system that reads public US market news and filings, trades an Alp
 emails a daily report, obeys authenticated condition changes by email, learns which sources to trust,
 and serves a read-only dashboard. *Paper-trading learning exercise. Not investment advice.*
 
-Status: **M0 (foundations)**. No trading logic yet. See [PROGRESS.md](PROGRESS.md) and
-[docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md).
+Status: **M1 (news and filings ingestion)**. There is no trading logic yet.
+- [PROGRESS.md](PROGRESS.md): what is built and what is still open.
+- [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md): every ambiguity in the pilot rules and the default we chose.
+- [docs/DECISIONS.md](docs/DECISIONS.md): stack changes. We use Gemini instead of Anthropic, and Resend instead of Gmail.
 
 ## Architecture (M0)
 
@@ -30,11 +32,12 @@ src/anchorline/
   config.py      typed settings, paper guard (rule 1)
   db/            engine factories, SQLAlchemy models
   broker/        Alpaca access (M0: read-only, no order methods)
-  email/         SMTP/IMAP transport
+  email/         Resend REST client (send, list received, retrieve received)
   doctor.py      connection checks
   scheduler/     worker process (M0: heartbeat)
   web/           dashboard app
-  news/ signals/ risk/ execution/ learning/ reports/   (later milestones)
+  news/          M1 ingestion: sources/, feeds, timeparse, tickers, eligibility, dedup, ingest
+  signals/ risk/ execution/ learning/ reports/   (later milestones)
 migrations/      Alembic
 scripts/         read-only role SQL, secret scanner
 app.py           Vercel entrypoint
@@ -49,6 +52,8 @@ python -m venv .venv
 copy .env.example .env   # then fill in values
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m anchorline.cli migrate
+.\.venv\Scripts\python.exe -m anchorline.cli ingest      # needs only DATABASE_URL + EDGAR_CONTACT_EMAIL
+.\.venv\Scripts\python.exe -m anchorline.cli sources     # trust scores and source health
 .\.venv\Scripts\python.exe -m anchorline.cli doctor
 .\.venv\Scripts\python.exe -m anchorline.cli worker
 ```
@@ -65,9 +70,9 @@ commands run as `python -m ...`.
 - the Alpaca clock and calendar
 - Alpaca news
 - the SEC EDGAR 8-K feed (with a User-Agent that includes a contact email)
-- the Anthropic API key and both configured models (no tokens spent)
+- the Gemini API key and both configured models. This uses `models.get`, which makes no generation call.
 - the database (connection and schema revision)
-- an SMTP send to the system mailbox and an IMAP read-back
+- a Resend send to the system address, then reading it back through the Receiving API. It prints the spf/dkim/dmarc verdicts.
 
 It uses a broker wrapper with no order methods, and it exits non-zero if any check fails.
 
@@ -79,19 +84,44 @@ It uses a broker wrapper with no order methods, and it exits non-zero if any che
 - The worker uses the direct host, because session advisory locks don't work through a transaction-mode pooler.
 - The dashboard uses the `-pooler` host with `NullPool`.
 
-**Worker.** Railway Pro (proposed), built from the `Dockerfile`:
+**Worker.** Built from the `Dockerfile`. Railway Hobby is recommended; the host is still to be chosen, see DECISIONS.md.
 1. Set the worker variables from `.env.example` in the service settings.
 2. Set the restart policy to **Always**, keep **Serverless off**, and leave **Cron Schedule** empty.
-- Railway allows outbound SMTP only on the Pro plan and above.
+- Email goes over Resend's HTTPS API, so the host needs no SMTP and no inbound port.
 
 **Dashboard.** Vercel:
 1. Import the repo. Vercel detects FastAPI from `app.py` and installs only the base dependencies in `pyproject.toml`.
 2. Set exactly one variable: `DATABASE_URL_READONLY`.
 
-## Safety (M0)
+## Safety
 - Rule 1: the worker and `doctor` refuse to start unless the trading URL is
   `https://paper-api.alpaca.markets`, and the client is built with `paper=True`.
 - Secrets live only in environment variables:
   - `.env` is gitignored.
   - `scripts/scan_secrets.py` runs in tests and in the pre-commit hook. Enable it with `git config core.hooksPath .githooks`; add `--history` to scan all commits.
 - Every external call has a timeout, bounded retries and a logged outcome. Logs mask secrets.
+
+## News sources (M1)
+
+| Key | Source | Access | Auth | Starting trust | Why |
+|---|---|---|---|---|---|
+| `sec_8k` | SEC EDGAR 8-K current reports, plus the EX-99 press release text | Atom `browse-edgar?action=getcurrent&type=8-K` and the filing index page | none (User-Agent with contact email required) | 0.90 | Primary filing the company makes under legal liability. Not higher, because the press release wording is the company's own. |
+| `sec_form4` | SEC EDGAR Form 4 insider trades | Atom `type=4` (issuer entries) and the filing XML | none (same) | 0.90 | Primary regulatory record. |
+| `alpaca_benzinga` | Alpaca News API (Benzinga) | `data.alpaca.markets/v1beta1/news` | Alpaca keys | 0.60 | Secondary aggregator; it has to earn trust through outcomes (M7). |
+| `fed_press` | Federal Reserve press releases | RSS `press_all.xml` | none | 0.95 | Official. Macro only. |
+| `bls_releases` | BLS jobs, CPI, PPI, JOLTS | RSS/Atom `bls.gov/feed/*.rss` | none (contact User-Agent) | 0.95 | Official. Macro only. |
+| `bea_releases` | BEA GDP, PCE, trade | RSS `apps.bea.gov/rss/rss.xml` | none | 0.95 | Official. Macro only. |
+
+**Excluded:** PR Newswire, Business Wire, GlobeNewswire and Accesswire. Their terms or robots.txt forbid automated retrieval. Company press releases come in through 8-K EX-99 instead.
+
+**Pipeline.** Each source does the following, isolated from the others:
+1. **Fetch.** Timeouts, bounded retries, and at most 5 requests a second to SEC (half the SEC limit). Detail pages are fetched only for new, fresh filings, at most 40 per run; the rest wait for the next run.
+2. **Parse.** Items go into one schema: source, URL, headline, summary/body, tickers, published_at (UTC), fetched_at, event type and external ID. The raw entry is kept for audit.
+3. **Reject with a stored reason.** `no_timestamp` (missing, unparseable or zone-less), `future_timestamp` (more than 10 minutes ahead), `stale` (older than 72 h) or `no_listed_ticker`.
+4. **Map tickers.** SEC CIK to ticker via `company_tickers_exchange.json`. Malformed symbols are dropped.
+5. **Check eligibility,** cached per symbol per day. The stock must be an active, tradable Alpaca `us_equity` on NYSE, NASDAQ, AMEX, ARCA or BATS. It must not be OTC, a warrant, unit, right or preferred share. Its last close must be at least $5 and its 20-day average dollar volume at least $25M. Without Alpaca keys a ticker is marked `unverified` and is never treated as tradable.
+6. **Deduplicate.**
+   - Within a source: unique on (source, external_id) and on (source, canonical URL), so re-runs insert nothing twice.
+   - Across sources: an item joins a story group on the same content hash, the same SEC accession number or URL, or a shared ticker within 12 h plus a headline-word Jaccard of at least 0.6. Two distinct filings are never grouped.
+   - Every item keeps its own URL.
+7. **Record health.** Each fetch writes a `source_fetch_runs` row. `sources` holds last_attempt / last_ok / last_error / consecutive_failures.

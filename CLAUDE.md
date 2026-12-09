@@ -39,14 +39,17 @@ worse than no trade.
 
 ## Default stack (change only with a stated reason)
 - Python 3.12, FastAPI, server-rendered dashboard (Jinja + a light chart library), Postgres, SQLAlchemy.
-- alpaca-py. Anthropic API: a cheap model for triage, a stronger one for decisions. Model IDs and
-  token prices live in config; check current values in the official docs before writing them.
+- alpaca-py. Google Gemini API (google-genai SDK, paid tier): a cheap model for triage, a stronger
+  one for decisions. Model IDs and token prices live in config; check current values in the official
+  docs before writing them. (Changed from Anthropic on 2026-12-09; see docs/DECISIONS.md.)
 - Two deployments from one repo, sharing one hosted Postgres:
   - Dashboard (FastAPI web app) on VERCEL. The submission form requires a Vercel link.
   - Worker (scheduler, trading, email) on an always-on host that never sleeps. Not serverless.
 - The dashboard only reads the database, with a read-only database user. It holds no broker, LLM or
   mailbox secrets.
-- Email: a dedicated mailbox that the system both sends from and reads (SMTP + IMAP).
+- Email: Resend. One system address on a Resend-verified domain both sends (Resend API) and
+  receives (Resend Receiving, polled through the API; no public webhook). Sender authentication
+  uses Resend's spf/dkim/dmarc verdicts. (Changed from SMTP + IMAP on 2026-12-09; see docs/DECISIONS.md.)
 
 ## How to work
 - Build one milestone at a time. Plan first, wait for approval, then implement.

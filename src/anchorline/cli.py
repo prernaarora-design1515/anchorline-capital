@@ -1,4 +1,4 @@
-"""Command line: `anchorline doctor | migrate | worker`."""
+"""Command line: `anchorline doctor | migrate | worker | ingest | sources`."""
 
 from __future__ import annotations
 
@@ -11,13 +11,13 @@ from anchorline.config import PaperGuardError
 cli = typer.Typer(add_completion=False, no_args_is_help=True)
 
 
-def _settings():
+def _settings(kind: str = "worker"):
     from pydantic import ValidationError
 
-    from anchorline.config import WorkerSettings
+    from anchorline.config import IngestSettings, WorkerSettings
 
     try:
-        return WorkerSettings()
+        return IngestSettings() if kind == "ingest" else WorkerSettings()
     except ValidationError as e:
         # Do not echo input values: they may be secrets.
         msgs = []
@@ -29,7 +29,7 @@ def _settings():
 
 
 @cli.command()
-def doctor(skip_email: bool = typer.Option(False, help="Skip the SMTP/IMAP round trip.")) -> None:
+def doctor(skip_email: bool = typer.Option(False, help="Skip the Resend send-and-read round trip.")) -> None:
     """Check every external connection. Places no orders."""
     from anchorline.doctor import Deps, format_results, run_doctor
     from anchorline.log import configure_logging
@@ -66,6 +66,43 @@ def worker(interval: float = typer.Option(60.0, help="Heartbeat interval in seco
     s = _settings()
     configure_logging(s.log_level)
     run_worker(s, interval_seconds=interval)
+
+
+def _session_factory(settings):
+    from anchorline.db.engine import make_engine, make_session_factory
+
+    return make_session_factory(make_engine(settings.sqlalchemy_url))
+
+
+@cli.command()
+def ingest(
+    source: list[str] = typer.Option(None, "--source", help="Only this source key (repeatable)."),
+    force: bool = typer.Option(False, help="Ignore each source's minimum polling interval."),
+    sample: int = typer.Option(10, help="Print this many of the newest accepted items."),
+) -> None:
+    """Fetch news and filings once from every source and store them. Places no orders."""
+    from anchorline.log import configure_logging
+    from anchorline.news.ingest import run_ingest
+    from anchorline.news.report import format_reports, format_sample
+
+    s = _settings("ingest")
+    configure_logging("WARNING")
+    sf = _session_factory(s)
+    reports = run_ingest(sf, s, only=source or None, force=force)
+    typer.echo(format_reports(reports))
+    if sample:
+        typer.echo("")
+        typer.echo(format_sample(sf, sample))
+    raise typer.Exit(0 if all(r.status != "failed" for r in reports) else 1)
+
+
+@cli.command()
+def sources() -> None:
+    """Show every source's trust score and health from the database."""
+    from anchorline.news.report import format_sources
+
+    s = _settings("ingest")
+    typer.echo(format_sources(_session_factory(s)))
 
 
 def main() -> None:

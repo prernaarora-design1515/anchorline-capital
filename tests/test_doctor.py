@@ -53,8 +53,8 @@ class FakeNewsClient:
 
 
 class FakeModels:
-    def retrieve(self, model_id):
-        return SimpleNamespace(id=model_id)
+    def get(self, *, model):
+        return SimpleNamespace(name=f"models/{model}")
 
 
 def _engine(migrated=True):
@@ -70,18 +70,20 @@ def _engine(migrated=True):
 def _deps(trading, **over):
     sent = {}
 
-    def send_mail(settings, to, subject, body, headers=None):
+    def send_mail(settings, to, subject, body, idempotency_key=None):
         sent["subject"] = subject
         sent["to"] = to
-        return "<id@example.test>"
+        return "re_123"
 
     def find_mail(settings, token):
-        return "INBOX" if token == sent.get("subject") else None
+        if token != sent.get("subject"):
+            return None
+        return {"id": "in_1", "authentication": {"spf": "pass", "dkim": "pass", "dmarc": "gray"}}
 
     base = dict(
         trading_client=lambda s: trading,
         news_client=lambda s: FakeNewsClient(),
-        anthropic_client=lambda s: SimpleNamespace(models=FakeModels()),
+        gemini_client=lambda s: SimpleNamespace(models=FakeModels()),
         http_get=lambda url, headers, timeout: SimpleNamespace(status_code=200, text="<feed><entry></entry><entry></entry></feed>"),
         engine=lambda url: _engine(),
         send_mail=send_mail,
@@ -99,7 +101,7 @@ def test_all_checks_pass_with_fakes_and_no_orders(settings):
     names = [r.name for r in results]
     assert names == [
         "paper_guard", "alpaca_account", "alpaca_clock_calendar", "alpaca_news",
-        "sec_edgar", "anthropic", "database", "email_send", "email_read",
+        "sec_edgar", "gemini", "database", "email_send", "email_read",
     ]
     assert trading.order_calls == []
     assert sent["to"] == [settings.mail_address]  # probe goes only to the system mailbox
@@ -130,7 +132,7 @@ def test_one_failure_does_not_stop_other_checks(settings):
     deps_attempts = settings.model_copy(update={"http_retry_attempts": 1})
     results = {r.name: r for r in run_doctor(deps_attempts, deps)}
     assert not results["sec_edgar"].ok and "403" in results["sec_edgar"].detail
-    assert results["anthropic"].ok and results["database"].ok and results["email_read"].ok
+    assert results["gemini"].ok and results["database"].ok and results["email_read"].ok
 
 
 def test_unmigrated_database_fails(settings):
@@ -154,3 +156,16 @@ def test_email_read_fails_when_probe_not_found(settings):
     deps, _ = _deps(FakeTradingClient(), find_mail=lambda s, t: None)
     results = {r.name: r for r in run_doctor(settings, deps)}
     assert results["email_send"].ok and not results["email_read"].ok
+
+
+def test_email_read_reports_auth_verdicts(settings):
+    deps, _ = _deps(FakeTradingClient())
+    results = {r.name: r for r in run_doctor(settings, deps)}
+    assert "spf=pass dkim=pass dmarc=gray" in results["email_read"].detail
+
+
+def test_gemini_check_reports_model_ids(settings):
+    deps, _ = _deps(FakeTradingClient())
+    results = {r.name: r for r in run_doctor(settings, deps)}
+    assert settings.gemini_model_triage in results["gemini"].detail
+    assert settings.gemini_model_decision in results["gemini"].detail

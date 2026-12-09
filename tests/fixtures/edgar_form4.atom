@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!-- Constructed test fixture in the EDGAR getcurrent Atom shape. Each Form 4 appears twice:
+     once as (Reporting) under the insider's CIK and once as (Issuer) under the company's CIK. Fictional data. -->
+<feed xmlns="http://www.w3.org/2005/Atom">
+<title>Latest Filings</title>
+<updated>2026-12-09T10:00:00-05:00</updated>
+<entry>
+<title>4 - Doe Jane (0000999999) (Reporting)</title>
+<link rel="alternate" type="text/html" href="https://www.sec.gov/Archives/edgar/data/999999/000099999926000005/0000999999-26-000005-index.htm"/>
+<summary type="html"> &lt;b&gt;Filed:&lt;/b&gt; 2026-12-09 &lt;b&gt;AccNo:&lt;/b&gt; 0000999999-26-000005 &lt;b&gt;Size:&lt;/b&gt; 5 KB</summary>
+<updated>2026-12-09T09:15:00-05:00</updated>
+<id>urn:tag:sec.gov,2008:accession-number=0000999999-26-000005</id>
+</entry>
+<entry>
+<title>4 - Acme Widgets Inc (0000111111) (Issuer)</title>
+<link rel="alternate" type="text/html" href="https://www.sec.gov/Archives/edgar/data/111111/000099999926000005/0000999999-26-000005-index.htm"/>
+<summary type="html"> &lt;b&gt;Filed:&lt;/b&gt; 2026-12-09 &lt;b&gt;AccNo:&lt;/b&gt; 0000999999-26-000005 &lt;b&gt;Size:&lt;/b&gt; 5 KB</summary>
+<updated>2026-12-09T09:15:00-05:00</updated>
+<id>urn:tag:sec.gov,2008:accession-number=0000999999-26-000005</id>
+</entry>
+</feed>

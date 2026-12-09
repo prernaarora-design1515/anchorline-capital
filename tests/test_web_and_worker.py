@@ -73,7 +73,7 @@ def test_web_app_imports_no_trading_modules():
 
     code = (
         "import sys; sys.path.insert(0, 'src'); import anchorline.web.app; "
-        "bad=[m for m in sys.modules if m.split('.')[0] in ('alpaca','anthropic') "
+        "bad=[m for m in sys.modules if m.split('.')[0] in ('alpaca','google','resend') "
         "or m.startswith(('anchorline.broker','anchorline.execution','anchorline.email','anchorline.signals'))]; "
         "print(bad); sys.exit(1 if bad else 0)"
     )
