@@ -51,3 +51,29 @@ def bucket_key(now: datetime, minutes: int) -> str:
     t = now.astimezone(ET)
     m = (t.hour * 60 + t.minute) // minutes * minutes
     return f"{t:%Y-%m-%d}T{m // 60:02d}:{m % 60:02d}ET/{minutes}m"
+
+
+# ---------------------------------------------------------------------- M5 reports
+WRAPUP_DELAY = timedelta(minutes=20)  # after the final close: flatten and reconcile have run
+WRAPUP_WINDOW = timedelta(days=3)
+REPORT_RETRY_MINUTES = 15  # a failed send is retried in the next 15-minute slot
+
+
+def due_reports(now: datetime, cal: list[SessionDay], *, final_day, report_time: time) -> list[tuple[str, object]]:
+    """Which reports should exist by now: (kind, US date).
+
+    daily:  each trading day from `report_time` ET (08:30 ET = 19:00 IST in December, before the open)
+            until that day's close, so a worker that starts late still sends it (late rather than never).
+    wrapup: once, from 20 minutes after the final day's close, for up to 3 days.
+    """
+    from anchorline.execution.broker import session_for
+
+    et = now.astimezone(ET)
+    out: list[tuple[str, object]] = []
+    today = session_for(cal, et.date())
+    if today is not None and et.time() >= report_time and now < today.close:
+        out.append(("daily", today.date))
+    final = session_for(cal, final_day)
+    if final is not None and final.close + WRAPUP_DELAY <= now <= final.close + WRAPUP_WINDOW:
+        out.append(("wrapup", final.date))
+    return out

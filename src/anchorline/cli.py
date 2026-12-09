@@ -282,6 +282,61 @@ def db_check_cmd(
     typer.echo("Connection OK.")
 
 
+def _report_preview(demo: bool, hours: float, wrapup: bool):
+    from anchorline.report.preview import demo_preview, live_preview
+
+    kind = "wrapup" if wrapup else "daily"
+    if demo:
+        return demo_preview(kind)
+    s = _settings("ingest")
+    broker = None
+    if s.alpaca_api_key_id and s.alpaca_api_secret_key:
+        from anchorline.broker.alpaca import build_trading_client
+        from anchorline.execution.broker import AlpacaBroker
+
+        broker = AlpacaBroker(build_trading_client(s), attempts=s.http_retry_attempts)
+    return live_preview(_session_factory(s), s, hours=hours, broker=broker, kind=kind)
+
+
+@cli.command("report-preview")
+def report_preview(
+    demo: bool = typer.Option(False, help="Use the offline M3 demo (fake broker, one complete trade)."),
+    hours: float = typer.Option(24, help="Live preview: cover the last N hours."),
+    wrapup: bool = typer.Option(False, help="Render the final wrap-up layout."),
+    out: str = typer.Option("", help="File to write (default var/report-preview[-demo].txt)."),
+) -> None:
+    """Show the daily report as it would be sent now. Writes nothing to the database, sends nothing."""
+    from pathlib import Path
+
+    p = _report_preview(demo, hours, wrapup)
+    path = Path(out or f"var/report-preview{'-demo' if demo else ''}{'-wrapup' if wrapup else ''}.txt")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"Subject: {p.subject}\n\n{p.body}", encoding="utf-8")
+    typer.echo(f"Subject: {p.subject}\n")
+    typer.echo(p.body)
+    typer.echo(f"[written to {path}; summary: {p.summary_source}{' - ' + p.note if p.note else ''}]")
+
+
+@cli.command("report-send-test")
+def report_send_test(
+    demo: bool = typer.Option(False, help="Send the offline demo report instead of the live one."),
+    hours: float = typer.Option(24, help="Live: cover the last N hours."),
+    allow_squad: bool = typer.Option(False, help="Allow the squad address (not for M5 testing)."),
+) -> None:
+    """Send ONE sample report to REPORT_RECIPIENTS with [TEST] in the subject. No database writes."""
+    from anchorline.report.preview import send_test
+
+    p = _report_preview(demo, hours, False)
+    ms = _settings("mail")
+    try:
+        to = send_test(ms, p, allow_squad=allow_squad)
+    except ValueError as e:
+        typer.echo(f"Not sent: {e}", err=True)
+        raise typer.Exit(2)
+    domains = sorted({a.rsplit("@", 1)[-1] for a in to})
+    typer.echo(f"Sent '[TEST] {p.subject}' to {len(to)} recipient(s) at {', '.join(domains)}.")
+
+
 @cli.command()
 def migrate() -> None:
     """Apply database migrations (needs DATABASE_URL, read/write, direct host)."""

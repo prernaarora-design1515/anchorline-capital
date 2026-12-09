@@ -35,6 +35,7 @@ src/anchorline/
   email/         Resend REST client (send, list received, retrieve received)
   doctor.py      connection checks
   scheduler/     M4 worker: calendar phases, idempotent job runs, pacing, watchdog
+  report/        M5 daily report: facts from the DB/broker, rendering, LLM wording guard, exactly-once send
   web/           dashboard app
   news/          M1 ingestion: sources/, feeds, timeparse, tickers, eligibility, dedup, ingest
   signals/       M2 funnel: rules, Gemini triage/decision (free tier), market context, score, proposals
@@ -148,6 +149,17 @@ anchorline execute --demo           # offline: scripted model, fake prices, FAKE
 anchorline execute                  # one live cycle on the PAPER account (reconcile, exits, risk, entries)
 anchorline policy                   # the risk limits in force
 anchorline configure-account        # read no_shorting / margin; --apply sets them (ask first)
+```
+
+## Daily report (M5)
+
+Details: [docs/M5_REPORT.md](docs/M5_REPORT.md). Sent by the worker each trading day at 08:30 ET (19:00 IST),
+plus a final wrap-up after the 18 Dec close. Every number comes from the database or the paper account.
+
+```
+anchorline report-preview --demo        # offline sample with a trade
+anchorline report-preview --hours 24    # today's report from the real database (nothing written or sent)
+anchorline report-send-test             # one [TEST] email to REPORT_RECIPIENTS
 ```
 
 ## Scheduler (M4)

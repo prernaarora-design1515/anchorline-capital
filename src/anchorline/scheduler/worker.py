@@ -102,6 +102,7 @@ def run_worker(settings: WorkerSettings, *, interval_seconds: float = 20, stop: 
         heartbeat_file=Path(heartbeat_file) if heartbeat_file else Path("var") / "worker.heartbeat",
         beat_details={"version": __version__, "environment": settings.environment, "dry_run": settings.dry_run,
                       "kill_switch": settings.kill_switch, "started_at": started},
+        reports=live if hasattr(live, "due_reports") else None,
     )
     log.info("worker_started", environment=settings.environment, dry_run=settings.dry_run, version=__version__)
     code = 0

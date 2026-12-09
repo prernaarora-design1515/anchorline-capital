@@ -88,6 +88,45 @@ def send_email(settings, to: list[str], subject: str, text: str, *, idempotency_
     return mid
 
 
+def _sent_folder(c) -> str:
+    """The mailbox flagged \\Sent (its name depends on the account language), else Gmail's English name."""
+    typ, rows = c.list()
+    for raw in rows or []:
+        line = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+        if "\\Sent" in line:
+            name = line.rsplit(' "/" ', 1)[-1].strip()
+            return name if name.startswith('"') else f'"{name}"'
+    return '"[Gmail]/Sent Mail"'
+
+
+def sent_contains(settings, key: str, *, imap_factory: ImapFactory | None = None) -> bool:
+    """Was the email with this idempotency key already sent? Looks up its fixed Message-ID in Sent.
+
+    Used before re-sending a report whose earlier attempt may have reached Gmail just before a crash.
+    Raises on IMAP errors: the caller must then NOT resend (it retries later instead).
+    """
+    mid = message_id_for(key, settings.mail_address)
+
+    def go() -> bool:
+        c = (imap_factory or _imap)(settings)
+        try:
+            folder = _sent_folder(c)
+            typ, _ = c.select(folder, readonly=True)
+            if typ != "OK":
+                raise RuntimeError(f"cannot open sent folder {folder}")
+            typ, data = c.search(None, "HEADER", "Message-ID", mid)
+            if typ != "OK":
+                raise RuntimeError("IMAP search failed")
+            return bool(data and data[0] and data[0].split())
+        finally:
+            try:
+                c.logout()
+            except Exception:  # noqa: BLE001
+                pass
+
+    return call_with_retry("gmail.imap.sent_check", go, attempts=settings.http_retry_attempts)
+
+
 # ------------------------------------------------------------------ authentication
 _RESULT_RE = re.compile(r"\b(spf|dkim|dmarc)\s*=\s*([a-z_]+)([^;]*)", re.I)
 _PROP_RE = re.compile(r"\bheader\.(?:i|d)\s*=\s*@?([^\s;]+)", re.I)

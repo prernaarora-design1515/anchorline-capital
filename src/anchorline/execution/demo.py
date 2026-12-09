@@ -21,7 +21,8 @@ from anchorline.signals.demo import DEMO_NOW, run_demo
 ET = ZoneInfo("America/New_York")
 
 
-def run_exec_demo() -> list[str]:
+def run_exec_demo(keep: dict | None = None) -> list[str]:
+    """`keep`, if given, receives the in-memory session factory, fake broker and clock (report previews)."""
     sf, rep, _ = run_demo(mode="live")
     out = [f"M2 (scripted model): {len(rep.proposals)} buy proposal(s) from the demo news."]
     clock = {"t": DEMO_NOW}
@@ -71,4 +72,6 @@ def run_exec_demo() -> list[str]:
             out.append(f"    reason: {t.headline[:90]} | {t.source_name} | {t.news_url}")
         n_alerts = len(s.scalars(select(Alert)).all())
     out.append(f"Alerts: {n_alerts}. Real orders placed: 0 (fake broker).")
+    if keep is not None:
+        keep.update(sf=sf, broker=broker, clock=clock)
     return out

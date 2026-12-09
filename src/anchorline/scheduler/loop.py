@@ -22,7 +22,7 @@ from anchorline.db.models import JobRun, Lease
 from anchorline.execution.broker import ET, SessionDay, calendar_window, session_for
 from anchorline.log import get_logger
 from anchorline.scheduler.jobs import JobOutcome, run_job
-from anchorline.scheduler.plan import CADENCE, ORDER, bucket_key, phase
+from anchorline.scheduler.plan import CADENCE, ORDER, REPORT_RETRY_MINUTES, bucket_key, phase
 from anchorline.scheduler.worker import beat
 from anchorline.timeutil import ensure_utc
 
@@ -50,11 +50,14 @@ class Scheduler:
                  sessions: Callable[[date, date], list[SessionDay]], now: Callable[[], datetime],
                  after_close: Callable[[SessionDay], dict] | None = None, holder: str = "worker",
                  heartbeat_file: Path | None = None, max_error_ticks: int = 5, lease_seconds: int = 180,
-                 beat_details: dict | None = None):
+                 beat_details: dict | None = None, reports=None):
         self.sf, self.jobs, self._sessions, self._now = sf, jobs, sessions, now
         self.after_close, self.holder, self.hb_file = after_close, holder, heartbeat_file
         self.max_error_ticks, self.lease_seconds = max_error_ticks, lease_seconds
         self.beat_details = beat_details or {}
+        # reports: object with due_reports(now, cal) -> [(kind, date)] (already-sent ones filtered out)
+        # and report(kind, date) -> dict. Optional (tests and the M0 worker run without it).
+        self.reports = reports
         self.error_ticks = 0
         self._cal: tuple[date, list[SessionDay]] | None = None
 
@@ -138,6 +141,16 @@ class Scheduler:
                 sd = last[-1]
                 rep.outcomes.append(run_job(self.sf, "after_close", sd.date.isoformat(), lambda: self.after_close(sd),
                                             now=self._now))
+        if self.reports is not None and cal is not None:
+            try:
+                due = self.reports.due_reports(self.now, cal)
+            except Exception as e:  # noqa: BLE001 - e.g. database blip; next tick tries again
+                log.error("report_due_check_failed", error=str(e)[:300])
+                due = []
+            for kind, d in due:
+                key = f"{kind}:{d.isoformat()}/{bucket_key(self.now, REPORT_RETRY_MINUTES)}"
+                rep.outcomes.append(run_job(self.sf, "report", key,
+                                            lambda kind=kind, d=d: self.reports.report(kind, d), now=self._now))
         ran = [o for o in rep.outcomes if o.status not in ("done_before", "running_elsewhere")]
         if rep.errors:
             self.error_ticks += 1

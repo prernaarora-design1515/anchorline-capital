@@ -88,6 +88,41 @@ class LiveJobs:
     def after_close(self, sd: SessionDay) -> dict:
         return after_close_summary(self.sf, self.broker, sd, max_per_day=None)
 
+    # ------------------------------------------------------------------ M5 reports
+    def _final_day(self):
+        from anchorline.risk.policy import current
+
+        with self.sf() as s:
+            return current(s)[0].final_day
+
+    def due_reports(self, now, cal) -> list:
+        from datetime import time as dtime
+
+        from anchorline.report.send import is_sent, report_key
+        from anchorline.scheduler.plan import due_reports
+
+        hh, mm = (int(x) for x in self.s.report_time_et.split(":"))
+        due = due_reports(now, cal, final_day=self._final_day(), report_time=dtime(hh, mm))
+        return [(k, d) for k, d in due if not is_sent(self.sf, report_key(k, d))]
+
+    def report(self, kind: str, d) -> dict:
+        from anchorline.report.send import send_report
+
+        guard = llm = None
+        if getattr(self.s, "gemini_api_key", None):
+            from anchorline.signals.llm import GeminiClient
+            from anchorline.signals.quota import QuotaGuard
+
+            guard, llm = QuotaGuard(self.sf, self.s), GeminiClient(self.s.gemini_api_key.get_secret_value())
+        try:
+            broker = self.broker
+        except Exception:  # noqa: BLE001 - report still goes out from the last snapshot
+            broker = None
+        r = send_report(self.sf, self.s, kind=kind, report_date=d, now=utcnow(), broker=broker, guard=guard, llm=llm,
+                        final_day=self._final_day())
+        return {"key": r.key, "status": r.status, "attempts": r.attempts, "summary": r.summary_source,
+                "recipients": r.to_count}
+
 
 def after_close_summary(sf: sessionmaker, broker, sd: SessionDay, *, max_per_day: int | None) -> dict:
     """Close snapshot + the day's outcomes + pacing. Idempotent per session date (job_runs key)."""

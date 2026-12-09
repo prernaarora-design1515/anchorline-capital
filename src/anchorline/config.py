@@ -145,6 +145,16 @@ class MailConfig(BaseSettings):
     resend_api_key: SecretStr | None = None
     resend_api_base: str = "https://api.resend.com"
 
+    # Who receives reports and operator alerts. Set ONLY here (env); no email can add a recipient.
+    report_recipients: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    @field_validator("report_recipients", mode="before")
+    @classmethod
+    def _split_recipients(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [a.strip() for a in v.split(",") if a.strip()]
+        return v
+
     @model_validator(mode="after")
     def _transport_credentials(self):
         need = {"gmail": ("gmail_app_password", self.gmail_app_password),
@@ -206,11 +216,8 @@ class SignalSettings(IngestSettings):
 class WorkerSettings(SignalSettings, MailConfig):
     """Everything the always-on worker needs: signal settings plus the mailbox and order switches."""
 
-    report_recipients: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # M5 daily report: sent each US trading day from this US Eastern time (08:30 ET = 19:00 IST in
+    # December), before the 09:30 open. Return is measured against the pilot's starting equity.
+    report_time_et: str = Field("08:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    pilot_starting_equity: float = Field(100_000.0, gt=0)
 
-    @field_validator("report_recipients", mode="before")
-    @classmethod
-    def _split_recipients(cls, v: object) -> object:
-        if isinstance(v, str):
-            return [a.strip() for a in v.split(",") if a.strip()]
-        return v

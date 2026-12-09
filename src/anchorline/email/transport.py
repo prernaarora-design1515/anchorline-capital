@@ -15,6 +15,19 @@ def send_email(settings, to: list[str], subject: str, text: str, *, idempotency_
     return resend_client.send_email(settings, to, subject, text, idempotency_key=idempotency_key)
 
 
+def already_sent(settings, key: str) -> bool:
+    """Did an earlier attempt with this idempotency key already go out?
+
+    Gmail: look in the Sent folder for the message's fixed Message-ID. Resend: the API's own
+    Idempotency-Key (24 h) makes a repeat send a no-op, so a resend is safe and we answer False.
+    """
+    if settings.mail_transport == "gmail":
+        from anchorline.email import gmail_client
+
+        return gmail_client.sent_contains(settings, key)
+    return False
+
+
 def find_by_subject(settings, subject: str, wait_seconds: float = 60) -> dict[str, Any] | None:
     if settings.mail_transport == "gmail":
         from anchorline.email import gmail_client

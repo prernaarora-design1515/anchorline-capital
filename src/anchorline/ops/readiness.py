@@ -66,6 +66,8 @@ GROUPS: dict[str, str] = {
     "RESEND_API_BASE": "Email",
     "MAIL_ADDRESS": "Email",
     "REPORT_RECIPIENTS": "Email",
+    "REPORT_TIME_ET": "Email",
+    "PILOT_STARTING_EQUITY": "Email",
 }
 GROUP_ORDER = ["Gemini", "Alpaca", "Neon", "Email", "Application", "Worker and deployment"]
 # Required only for the selected MAIL_TRANSPORT (enforced by MailConfig's validator).

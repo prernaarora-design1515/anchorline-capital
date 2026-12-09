@@ -353,6 +353,24 @@ class EmailOut(Base):
     sent_at: Mapped[datetime | None]
 
 
+class Report(Base):
+    """One daily report (or the final wrap-up): the facts are frozen here, so a retry sends the same email."""
+
+    __tablename__ = "reports"
+    __table_args__ = (UniqueConstraint("report_key", name="uq_report_key"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    report_key: Mapped[str] = mapped_column(String(64))  # report:2026-12-14 | wrapup:2026-12-18
+    kind: Mapped[str] = mapped_column(String(16))  # daily | wrapup
+    report_date: Mapped[date]
+    window_start: Mapped[datetime]
+    window_end: Mapped[datetime] = mapped_column(index=True)
+    facts: Mapped[dict[str, Any]]
+    summary: Mapped[str | None] = mapped_column(Text)
+    summary_source: Mapped[str] = mapped_column(String(16))  # llm | template
+    email_out_id: Mapped[int | None] = mapped_column(PK, ForeignKey("emails_out.id"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class LlmUsage(Base):
     __tablename__ = "llm_usage"
     id: Mapped[int] = mapped_column(PK, primary_key=True)

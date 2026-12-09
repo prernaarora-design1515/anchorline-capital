@@ -1,5 +1,24 @@
 # Progress
 
+## M5: Daily email report - 2026-12-09 (mock-tested; real send blocked by credentials)
+
+Design: [docs/M5_REPORT.md](docs/M5_REPORT.md).
+
+| Item | Status |
+|---|---|
+| Report content from the database and broker only (account, bought/sold with reasons and links, outcomes, open positions and exit dates, trust changes, policy, cost, problems) | **mock-tested** |
+| Quiet-day version explains why from stored skip reasons / skipped jobs | **mock-tested**; also rendered from the real Neon data (read-only preview) |
+| LLM writes only the summary; numbers checked against facts; template fallback; model never sees news text | **mock-tested** (fake model) |
+| Exactly one per day: unique keys, frozen text, attempt recorded before send, Gmail Sent-folder check before any resend | **mock-tested** |
+| Retry on failure, late rather than never (15-minute slots until the close) | **mock-tested** through the scheduler |
+| Final wrap-up after the 18 Dec close | **mock-tested** (due-time rules) |
+| Migration 0005 (`reports` table) | tested up/down/up on a temporary SQLite DB; **not yet applied to Neon** (needs your OK) |
+| Real sample at a test address | **blocked by credentials**: MAIL_ADDRESS, GMAIL_APP_PASSWORD and a test REPORT_RECIPIENTS are empty |
+| Paid-only items | none |
+
+Evidence: `pytest` 421 passed; `anchorline report-preview --demo` and `--hours 72` (Neon, read-only:
+row counts unchanged before/after). Fixed: trades store `return_pct` as a fraction; the report shows percent.
+
 ## M4: Autonomous scheduler - 2026-12-09 (mock-tested; deployment blocked by credentials)
 
 Design: [docs/M4_SCHEDULER.md](docs/M4_SCHEDULER.md).
