@@ -42,7 +42,17 @@ the code and handled with a test that fails on the old code:
 
 M9 findings H2 (single-ticker "stop trading X" paused everything) and H3 (blocked auto-start launcher) were fixed earlier.
 
-## 3. Owner actions still needed (each needs your approval; none was done)
+## 3. Owner actions
+
+**Done on 10 Dec (with the owner's go-ahead):**
+- 3.1 shorting disabled and margin set to 1x on the paper account (`configure-account --apply`);
+  `release-check` now PASSes that line.
+- 3.4 (part) Vercel project `anchorline-capital` created from the GitHub repo, production deployed at
+  **https://anchorline-capital-prerna-fcb2.vercel.app** (public: Vercel Authentication only on previews).
+  It answers 503 "Unavailable" until `DATABASE_URL_READONLY` is set (below).
+- 3.2 dry-run session started 10 Dec 23:04 IST (see PROGRESS.md for the evidence).
+
+**Still needed:**
 
 | # | Action | Why it matters | How |
 |---|---|---|---|

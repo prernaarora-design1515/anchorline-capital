@@ -1,6 +1,7 @@
 """Live wiring of the M2 funnel (Gemini + Alpaca), shared by `anchorline signals` and the M4 scheduler.
 
 Kept outside `signals/` on purpose: that package must contain no order-capable code (tested).
+"""
 
 from __future__ import annotations
 
