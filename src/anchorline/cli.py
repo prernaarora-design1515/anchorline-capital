@@ -462,9 +462,14 @@ def mail_check(wait: float = typer.Option(90, help="Seconds to wait for the prob
     r = probe_round_trip(s, wait_seconds=wait)
     for k, v in r.items():
         typer.echo(f"{k}: {v}")
-    typer.echo("recent received (metadata only):")
+    from anchorline.email.inbox import keep_in_full, redacted_sender
+
+    typer.echo("recent received (time and sender only; subjects shown only for the squad address or this probe):")
     for m in recent_received(s):
-        typer.echo(f"  {m['created_at']}  from={m['from']}  subject={m['subject']!r}")
+        mine = str(r.get("token") or "?") in str(m.get("subject") or "")
+        shown = keep_in_full(str(m["from"])) or mine
+        sender = str(m["from"]) if shown else redacted_sender(str(m["from"]))
+        typer.echo(f"  {m['created_at']}  from={sender}" + (f"  subject={m['subject']!r}" if shown else ""))
     raise typer.Exit(0 if r["received"] else 1)
 
 
