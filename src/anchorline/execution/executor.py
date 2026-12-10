@@ -314,7 +314,8 @@ class Executor:
     def _opened(self, s, t: Trade, bo: BrokerOrder, sessions, pol: Policy) -> None:
         t.status, t.entry_qty, t.current_qty = "open", bo.filled_qty, bo.filled_qty
         t.entry_avg_price, t.entered_at = bo.filled_avg_price, bo.filled_at or self.now
-        t.entry_session_date = self.now.astimezone(ET).date()
+        # Day 1 is the day the broker filled it, even if we only notice later (e.g. after a restart).
+        t.entry_session_date = ensure_utc(bo.filled_at or self.now).astimezone(ET).date()
         t.exit_deadline_session = deadline_session(sessions, t.entry_session_date, 3)
         d = s.get(Decision, t.decision_id)
         planned = max(1, min(pol.max_holding_sessions, (d.planned_holding_days if d else None) or 3))
@@ -399,8 +400,8 @@ class Executor:
 
     def _exit_due(self, t: Trade, pol: Policy, sessions) -> str | None:
         et = self.now.astimezone(ET)
-        if et.date() == pol.final_day and et.time() >= pol.final_day_flatten_et:
-            return "final"
+        if et.date() > pol.final_day or (et.date() == pol.final_day and et.time() >= pol.final_day_flatten_et):
+            return "final"  # after the pilot anything still held is sold at once
         if t.exit_deadline_session and et.date() > t.exit_deadline_session:
             return "time_overdue"
         if t.exit_deadline_session and et.date() == t.exit_deadline_session and et.time() >= pol.time_exit_start_et:
@@ -498,6 +499,22 @@ class Executor:
             self._flat(s, t, {})
 
     def _m_trimming(self, s, t: Trade, pol, acct, positions, sessions) -> None:
+        why = self._policy_exit(s, t, pol, sessions) or self._exit_due(t, pol, sessions)
+        if why:  # an exit outranks a trim: cancel any working trim sell, then sell everything
+            pending = False
+            for o in self._orders(s, t, "trim"):
+                if o.status in ("filled", "canceled", "expired", "rejected", "submit_failed"):
+                    continue
+                bo = self._sync(s, o)
+                if bo is not None and bo.is_open:
+                    self.b.cancel(bo.id)
+                    self._sync(s, o)
+                    pending = True
+            t.status, t.exit_reason = "exiting", why
+            self.rep.ev(f"{t.ticker}: exit due ({why}) while trimming; cancelling the trim then selling")
+            if not pending:
+                self._m_exiting(s, t, pol, acct, positions, sessions)
+            return
         if not self._cancel_protection(s, t):
             return
         if self._flat(s, t, positions) or not self._market_open(sessions):
@@ -513,8 +530,11 @@ class Executor:
         done = [o for o in trims if o.status == "filled" and ensure_utc(o.updated_at) >= self.now - timedelta(minutes=30)]
         mv_target = acct.equity * pol.target_position_pct / 100
         if done or p.market_value <= acct.equity * pol.trim_trigger_pct / 100:
-            t.status, t.current_qty = "open", p.qty  # back to open; protection re-placed for the new size
-            self._ensure_protection(s, t, pol, positions, sessions)
+            fresh = self.b.positions()  # the cycle's snapshot can predate the trim fill
+            if self._flat(s, t, fresh):
+                return
+            t.status, t.current_qty = "open", fresh[t.ticker].qty  # protection re-placed for the new size
+            self._ensure_protection(s, t, pol, fresh, sessions)
             return
         q = math.ceil((p.market_value - mv_target) / p.current_price) if p.current_price > 0 else 0
         q = min(q, int(p.qty))

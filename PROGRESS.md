@@ -1,5 +1,13 @@
 # Progress
 
+## Final audit - 2026-12-10
+
+Independent review of the whole codebase plus fixes: see `docs/SUBMISSION_READINESS.md` (section 2).
+Fixed with tests: reply-subject commands re-run (A1), trading after 18 Dec (A2), Authentication-Results
+injection hardening (A3), entry day from the broker fill time (A4a), shorting setting now a release-check
+FAIL (A5; the current account still has shorting **enabled**), exits override a stuck trim (A6), no raw
+error text on the dashboard (A7). Accepted: GTC entry brackets (A4b). 524 tests pass.
+
 ## M10: Freeze and submit - 2026-12-10 (prepared; the account/publish steps need you)
 
 Runbook and form checklist: `docs/RELEASE.md`. Readiness report: `docs/SUBMISSION_READINESS.md`.

@@ -61,6 +61,8 @@ def window_reason(now: datetime, session_open: datetime | None, session_close: d
     if now >= c - timedelta(minutes=close_buffer_min):
         return "closing_buffer"
     et = now.astimezone(ET)
+    if final_day is not None and et.date() > final_day:
+        return "pilot_ended"
     if final_day is not None and et.date() == final_day and et.time() >= final_day_cutoff_et:
         return "final_day_cutoff"
     return None

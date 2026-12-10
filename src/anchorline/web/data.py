@@ -195,6 +195,12 @@ def email_log(s: Session, limit: int = 100) -> list[dict[str, Any]]:
     return out, replies
 
 
+def _error_kind(err: str | None) -> str:
+    """Public page: only the exception type. Messages can carry host names or email addresses."""
+    kind = (err or "").split(":", 1)[0].strip()
+    return kind if kind.replace("_", "").replace(".", "").isalnum() else "error"
+
+
 def health(s: Session, now: datetime | None = None) -> dict[str, Any]:
     now = now or utcnow()
     hb = s.get(Heartbeat, "worker")
@@ -214,7 +220,7 @@ def health(s: Session, now: datetime | None = None) -> dict[str, Any]:
             "heartbeat_at": _iso(hb.last_beat_at) if hb else None, "phase": (hb.details or {}).get("phase") if hb else None,
             "dry_run": (hb.details or {}).get("dry_run") if hb else None, "jobs_24h": dict(per),
             "errors_24h": errors_24h, "recent_errors": [{"job": j.job_name, "at": _iso(j.started_at),
-                                                        "error": (j.error or "")[:160]} for j in last_err],
+                                                        "error": _error_kind(j.error)} for j in last_err],
             "failing_sources": failing,
             "healthy": worker_ok and not failing and errors_24h <= 3}
 

@@ -160,7 +160,9 @@ def process_one(sf: sessionmaker, e_id: int, *, now: datetime, guard=None, llm=N
     if quoting.is_forward(subject) and not quoted:
         # A forward with no recognisable marker: the whole body is someone else's text (cautious reading).
         fresh, quoted = "", body
-    fresh_all = f"{subject}\n{fresh}" if not quoting.is_forward(subject) else fresh
+    # Only a brand-new subject is the sender's own words; a "Re:"/"Fwd:" subject repeats an older message.
+    own_subject = not (quoting.is_forward(subject) or quoting.is_reply(subject))
+    fresh_all = f"{subject}\n{fresh}" if own_subject else fresh
     refused = [msg for _, msg in forbidden(fresh_all)]
     kw_changes, kw_actions = keyword_rules(fresh_all)
     parsed: InstructionOut | None = None

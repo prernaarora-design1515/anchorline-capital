@@ -153,3 +153,13 @@ def test_database_down_gives_a_friendly_page_without_details(monkeypatch):
 def test_dashboard_is_read_only():
     routes = [r for r in webapp.app.routes if hasattr(r, "methods")]
     assert all(r.methods <= {"GET", "HEAD"} for r in routes)
+
+
+def test_job_error_details_are_not_shown_publicly(client):
+    sf = populated()
+    with sf() as s:
+        s.add(JobRun(job_name="report", run_key="r1", started_at=NOW, status="error",
+                     error="SMTPRecipientsRefused: {'squad_1@pg27.mesaschool.co': (550, b'no')} via ep-secret-host.neon.tech"))
+        s.commit()
+    t = client(sf).get("/operator").text
+    assert "SMTPRecipientsRefused" in t and "ep-secret-host" not in t and "squad_1@" not in t

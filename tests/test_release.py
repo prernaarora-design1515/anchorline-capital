@@ -82,8 +82,15 @@ def settings(**kw):
 
 def test_release_checks_pass_for_a_clean_grading_setup():
     cs = release_checks(settings(), today=date(2026, 12, 13), acct={"equity": 100000.0, "cash": 100000.0},
-                        positions=0, open_orders=0)
+                        positions=0, open_orders=0, shorting_enabled=False)
     assert all(c.ok for c in cs), [c for c in cs if not c.ok]
+
+
+@pytest.mark.parametrize("flag", [True, None])
+def test_release_check_fails_if_shorting_is_still_enabled_or_unknown(flag):
+    cs = release_checks(settings(), today=date(2026, 12, 13), acct={"equity": 100000.0, "cash": 100000.0},
+                        positions=0, open_orders=0, shorting_enabled=flag)
+    assert [c.name for c in cs if not c.ok] == ["shorting disabled on the account"]
 
 
 @pytest.mark.parametrize("kw,failing", [
@@ -102,7 +109,8 @@ def test_release_checks_catch_a_used_account():
     cs = release_checks(settings(), today=date(2026, 12, 13), acct={"equity": 99000.0, "cash": 90000.0},
                         positions=2, open_orders=1)
     assert {c.name for c in cs if not c.ok} == {"account equity $100,000", "account cash $100,000",
-                                               "zero positions", "zero open orders"}
+                                               "zero positions", "zero open orders",
+                                               "shorting disabled on the account"}
 
 
 def test_upcoming_phases_follow_the_calendar_in_order():

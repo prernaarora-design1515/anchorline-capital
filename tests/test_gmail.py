@@ -233,3 +233,12 @@ def test_personal_mail_is_still_recorded_once(gmail_settings):
     sync_inbox(sf, gmail_settings, imap_factory=lambda s: FakeIMAP(msgs))
     r = sync_inbox(sf, gmail_settings, imap_factory=lambda s: FakeIMAP(msgs))
     assert (r.new, r.duplicate) == (0, 1)
+
+
+def test_verdict_text_injected_through_a_quoted_mailfrom_or_comment_is_ignored():
+    evil = ('mx.google.com; spf=pass (google.com: domain of "x;dkim=pass header.i=@pg27.mesaschool.co;"@evil.example '
+            'designates 1.2.3.4 as permitted sender) smtp.mailfrom="x;dkim=pass header.i=@pg27.mesaschool.co;"@evil.example; '
+            'dmarc=fail (p=NONE sp=NONE dis=NONE) header.from=pg27.mesaschool.co')
+    auth = authentication_from_headers(parsed(raw(auth_headers=(evil,))))
+    assert auth["dkim"] != "pass" and auth["dmarc"] == "fail"
+    assert sender_check({"from": SQUAD, "authentication": auth})[0] is False

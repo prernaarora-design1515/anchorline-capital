@@ -368,3 +368,27 @@ def test_pause_keyword_is_not_triggered_by_a_single_ticker_ban(text, paused):
 
     changes, _ = keyword_rules(text)
     assert any(c.field == "entries_enabled" and c.flag is False for c in changes) is paused
+
+
+def test_reply_in_a_sell_everything_thread_does_not_sell_again(monkeypatch):
+    sf = make_db(); seed(sf)
+    deliver(sf, subject="Re: Sell everything", body="Thanks, got it.", mid="<reply-sell>")
+    run(sf, monkeypatch, lambda *a: None)  # model down: only keywords could act
+    with sf() as s:
+        assert s.scalars(select(PilotAction)).all() == []
+    assert pol(sf).entries_enabled
+
+
+def test_late_reply_in_an_old_pause_thread_does_not_pause_again(monkeypatch):
+    sf = make_db(); seed(sf)  # buying is enabled (the squad resumed it since)
+    deliver(sf, subject="Re: Pause buying", body="Thanks for the update.", mid="<reply-pause>")
+    run(sf, monkeypatch, lambda *a: None)  # model down: only keywords could act
+    assert pol(sf).entries_enabled
+
+
+def test_change_quoted_only_from_a_reply_subject_is_not_applied(monkeypatch):
+    sf = make_db(); seed(sf)
+    deliver(sf, subject="Re: Halve position size", body="Thanks.", mid="<reply-halve>")
+    run(sf, monkeypatch, lambda *a: change(ch("target_position_pct", op="multiply", number=0.5,
+                                              quote="Halve position size")))
+    assert pol(sf).target_position_pct == 8.0

@@ -560,7 +560,7 @@ def release_check(
     from anchorline.timeutil import fmt_triple, utcnow
 
     s = _settings("worker")
-    acct = positions = orders = None
+    acct = positions = orders = shorting = None
     sessions = []
     if broker:
         from datetime import timedelta
@@ -572,10 +572,11 @@ def release_check(
         a = b.account()
         acct = {"equity": a.equity, "cash": a.cash}
         positions, orders = len(b.positions()), len(b.open_orders())
+        shorting = b.shorting_enabled()
         today = utcnow().date()
         sessions = b.sessions(today, today + timedelta(days=10))
     checks = release_checks(s, today=utcnow().date(), acct=acct, positions=positions, open_orders=orders,
-                            grading=grading)
+                            grading=grading, shorting_enabled=shorting)
     for c in checks:
         typer.echo(f"[{'PASS' if c.ok else 'FAIL'}] {c.name}: {c.detail}")
     if sessions:

@@ -49,6 +49,11 @@ def split(body: str | None) -> tuple[str, str]:
     return "\n".join(new).strip(), quoted.strip()
 
 
+def is_reply(subject: str | None) -> bool:
+    """A reply's subject repeats an earlier message (often our own "Re: <their command>"): never new text."""
+    return bool(re.match(r"^\s*(re|aw|sv)\s*:", subject or "", re.I))
+
+
 def is_forward(subject: str | None) -> bool:
     return bool(re.match(r"^\s*(fwd?|fw)\s*:", subject or "", re.I))
 

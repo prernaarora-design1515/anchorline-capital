@@ -5,7 +5,7 @@ An unattended system that reads public US market news and filings, trades an Alp
 trust, and serves a read-only dashboard. Graded on what it does from 14 to 18 December 2026.
 *Paper-trading learning exercise with simulated money. Not investment advice.*
 
-Status: **M0-M10 built** (513 tests). What is live-verified, integration-tested or only mock-tested, and
+Status: **M0-M10 built** (524 tests). What is live-verified, integration-tested or only mock-tested, and
 what still needs the owner's approval, is in [PROGRESS.md](PROGRESS.md) and
 [docs/SUBMISSION_READINESS.md](docs/SUBMISSION_READINESS.md).
 

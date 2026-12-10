@@ -73,7 +73,8 @@ class Check:
 
 
 def release_checks(settings: Any, *, today: date, acct: dict | None = None, positions: int | None = None,
-                   open_orders: int | None = None, grading: bool = True) -> list[Check]:
+                   open_orders: int | None = None, grading: bool = True,
+                   shorting_enabled: bool | None = None) -> list[Check]:
     """Static checks on the production settings, plus the account state when Alpaca was readable."""
     c: list[Check] = []
     c.append(Check("paper endpoint", str(settings.alpaca_base_url).rstrip("/") == PAPER_BASE_URL,
@@ -97,6 +98,11 @@ def release_checks(settings: Any, *, today: date, acct: dict | None = None, posi
         c.append(Check("account cash $100,000", abs(float(acct["cash"]) - 100_000) < 0.01, f"cash {float(acct['cash']):,.2f}"))
     if positions is not None:
         c.append(Check("zero positions", positions == 0, f"{positions} open position(s)"))
+    if acct is not None:
+        # The risk engine rejects every entry while shorting is possible (rule 6), so a skipped
+        # `configure-account --apply` would silently mean zero trades.
+        c.append(Check("shorting disabled on the account", shorting_enabled is False,
+                       f"shorting_enabled = {shorting_enabled}; fix with configure-account --apply"))
     if open_orders is not None:
         c.append(Check("zero open orders", open_orders == 0, f"{open_orders} open order(s)"))
     return c

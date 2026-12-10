@@ -130,6 +130,19 @@ def sent_contains(settings, key: str, *, imap_factory: ImapFactory | None = None
 # ------------------------------------------------------------------ authentication
 _RESULT_RE = re.compile(r"\b(spf|dkim|dmarc)\s*=\s*([a-z_]+)([^;]*)", re.I)
 _PROP_RE = re.compile(r"\bheader\.(?:i|d)\s*=\s*@?([^\s;]+)", re.I)
+_QUOTED_RE = re.compile(r'"(?:[^"\\]|\\.)*"')
+_COMMENT_RE = re.compile(r"\([^()]*\)")
+
+
+def _strip_untrusted(text: str) -> str:
+    """Drop quoted strings and comments: they can echo sender-controlled text (e.g. a quoted local part in
+    smtp.mailfrom, or the envelope address in the SPF comment), which must never be read as a verdict."""
+    text = _QUOTED_RE.sub('""', text)
+    while True:
+        new = _COMMENT_RE.sub(" ", text)
+        if new == text:
+            return text
+        text = new
 
 
 def authentication_from_headers(msg: Message) -> dict[str, Any] | None:
@@ -146,7 +159,8 @@ def authentication_from_headers(msg: Message) -> dict[str, Any] | None:
 
     out: dict[str, Any] = {"spf": "none", "dkim": "none", "dmarc": "none", "dkim_domains": [], "authserv": authserv}
     dkim_seen: list[tuple[str, str | None]] = []
-    for kind, verdict, rest in _RESULT_RE.findall(top.split(";", 1)[1] if ";" in top else ""):
+    body = _strip_untrusted(top.split(";", 1)[1]) if ";" in top else ""
+    for kind, verdict, rest in _RESULT_RE.findall(body):
         kind, verdict = kind.lower(), verdict.lower()
         if kind == "dkim":
             m = _PROP_RE.search(rest)

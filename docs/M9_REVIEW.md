@@ -86,3 +86,6 @@ file was ever committed. Fixed on the way: the history scanner crashed on a bina
 | L1 | Low | Pause keyword with a company name in normal case ("stop buying Apple") still pauses everything | Accepted: the cautious direction |
 | L2 | Low | History scanner crashed on binary blobs | Fixed |
 | L3 | Low | Fake broker never rolled previous-close equity (test fidelity only) | Fixed in the replay |
+
+## 8. Final audit
+An independent audit after M10 found 7 more issues (A1-A7); see `docs/SUBMISSION_READINESS.md`.
