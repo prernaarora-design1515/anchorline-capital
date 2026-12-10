@@ -521,6 +521,25 @@ def policy_history_cmd() -> None:
             typer.echo(f"    {k}: {a} -> {b}")
 
 
+@cli.command("trust-history")
+def trust_history_cmd(source: str = typer.Option(None, help="Only this source key."),
+                      learn: bool = typer.Option(False, "--learn", help="First learn from closed trades (no SPY lookup).")) -> None:
+    """M7: every trust change, with the trade that caused it; then outcomes by event type."""
+    from anchorline.learning.trust import outcomes_by_event, trust_history, update_trust
+
+    s = _settings("ingest")
+    sf = _session_factory(s)
+    if learn:
+        r = update_trust(sf)
+        typer.echo(f"learned from {r.trades} trade(s), {r.updates} update(s)")
+    with sf() as db:
+        for h in trust_history(db, source):
+            typer.echo(f"{h['at'][:16]} {h['source']:16} {h['before']:.3f} -> {h['after']:.3f}  {h['note']}")
+        for g in outcomes_by_event(db):
+            typer.echo(f"event {g['event_type']}: {g['trades']} trades, {g['right']} right, {g['wrong']} wrong, "
+                       f"avg {g['avg_return']:+.2%} ({g['avg_excess']:+.2%} vs SPY)")
+
+
 def main() -> None:
     try:
         cli()

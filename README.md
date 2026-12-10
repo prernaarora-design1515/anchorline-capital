@@ -151,6 +151,12 @@ anchorline policy                   # the risk limits in force
 anchorline configure-account        # read no_shorting / margin; --apply sets them (ask first)
 ```
 
+## Learning (M7)
+After each close, every closed trade updates the trust of the sources that supported it, judged on its
+return versus SPY. Beta prior worth 20 trades, floor 0.20, ceiling 0.97, at most 0.05 per trade, every
+change stored with its trade. Lower trust lowers the decision score. Details:
+[docs/M7_LEARNING.md](docs/M7_LEARNING.md). Command: `anchorline trust-history`.
+
 ## Email instructions (M6)
 Only authenticated mail from `squad_1@pg27.mesaschool.co` can change conditions. Quoted and forwarded
 text is never an instruction. Gemini only proposes a structured change; code validates it against the

@@ -259,6 +259,9 @@ def collect(s: Session, *, kind: str, report_date: date, window_start: datetime,
                            for e in mails if e.classification in ("not_authorised", "stale")],
     }
     f["report_sections"] = list(pol.report_sections)
+    from anchorline.learning.trust import outcomes_by_event
+
+    f["by_event"] = outcomes_by_event(s)  # shown only; never used to tune limits (M7)
 
     # ---------------------------------------------------------------- what happens next
     f["final_day"] = (final_day or pol.final_day).isoformat()

@@ -127,6 +127,9 @@ def render(f: dict, summary: str, summary_source: str) -> str:
           f"  {tr['completed']} completed of {tr['target']} target: {tr['wins']} won, {tr['losses']} lost, "
           f"realised {money(tr['realized_pnl'])}, average {pct(tr['avg_return_pct'])} per trade",
           f"  Exit reasons: {', '.join(f'{k} {v}' for k, v in tr['exit_reasons'].items()) or 'none yet'}"]
+        for g in f.get("by_event") or []:
+            L.append(f"  {g['event_type']}: {g['trades']} trade(s), {g['right']} right / {g['wrong']} wrong vs SPY, "
+                     f"average {pct(g['avg_return'])} ({pct(g['avg_excess'])} vs SPY)")
 
     if want("open_positions"):
         L += ["", RULE, f"OPEN POSITIONS ({len(f['open'])})"]

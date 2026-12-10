@@ -285,6 +285,27 @@ class Order(Base):
     error: Mapped[str | None] = mapped_column(Text)
 
 
+class TrustUpdate(Base):
+    """M7: how one closed trade changed one supporting source's trust (before, after, evidence)."""
+
+    __tablename__ = "trust_updates"
+    __table_args__ = (UniqueConstraint("source_id", "trade_id", name="uq_trust_source_trade"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+    trade_id: Mapped[int] = mapped_column(ForeignKey("trades.id"))
+    trust_before: Mapped[Decimal] = mapped_column(Numeric(6, 4))
+    trust_after: Mapped[Decimal] = mapped_column(Numeric(6, 4))
+    trade_return: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
+    spy_return: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
+    excess_return: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
+    outcome: Mapped[Decimal] = mapped_column(Numeric(6, 4))
+    weight: Mapped[Decimal] = mapped_column(Numeric(6, 4))
+    event_type: Mapped[str | None] = mapped_column(String(64))
+    method: Mapped[str] = mapped_column(String(32))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class PilotAction(Base):
     """A one-off order from authenticated email: sell one name, or everything. Applies to trades opened
     before it was created; the executor sells them through its normal exit path (idempotent)."""

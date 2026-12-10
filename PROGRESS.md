@@ -1,5 +1,20 @@
 # Progress
 
+## M7: Learning from outcomes - 2026-12-10 (mock-tested; runs on real trades once any close)
+
+Design: [docs/M7_LEARNING.md](docs/M7_LEARNING.md).
+
+| Item | Status |
+|---|---|
+| Return measured against SPY over the same holding period (raw return fallback, noted) | **mock-tested** |
+| Beta-prior update: prior worth 20 trades, floor 0.20, ceiling 0.97, at most 0.05 per update, credit split between sources | **mock-tested** |
+| Repeated losses lower a source's trust and block a trade that passed before | **mock-tested** (12 losses: SEC 8-K below 0.7, score 0.59 -> 0.41 under the 0.55 threshold) |
+| Before/after stored with the causing trade; each trade learned once | **mock-tested**; migration 0007 (`trust_updates`) **applied to Neon** |
+| Outcomes by event type recorded and shown (daily report, `trust-history`), never auto-tuning limits | **mock-tested** |
+| Runs automatically after each close (scheduler `after_close` job) | **mock-tested** wiring; **not live-verified**: no real trades have closed yet (orders need your approval) |
+
+Evidence: `pytest` 461 passed (7 new in `tests/test_learning.py`); `anchorline db-check`: revision 0007.
+
 ## M6: Email instructions - 2026-12-10 (mock-tested; integration-tested on the real inbox; live end-to-end blocked)
 
 Design: [docs/M6_INSTRUCTIONS.md](docs/M6_INSTRUCTIONS.md).

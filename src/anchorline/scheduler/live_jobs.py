@@ -103,7 +103,25 @@ class LiveJobs:
         return None, None
 
     def after_close(self, sd: SessionDay) -> dict:
-        return after_close_summary(self.sf, self.broker, sd, max_per_day=None)
+        out = after_close_summary(self.sf, self.broker, sd, max_per_day=None)
+        out["learning"] = self.learn()
+        return out
+
+    def learn(self) -> dict:
+        """M7: update source trust from trades closed so far (idempotent), with SPY over the same period."""
+        from anchorline.learning.trust import update_trust
+        from anchorline.signals.market import AlpacaMarketData
+
+        md = AlpacaMarketData(self.s, self.fetcher)
+        now = utcnow()
+
+        def spy(a, b):
+            pa, _, _ = md._bar_at("SPY", a, now)
+            pb, _, _ = md._bar_at("SPY", b, now)
+            return (pb / pa - 1) if pa and pb else None
+
+        r = update_trust(self.sf, spy_return=spy, now=now)
+        return {"trades": r.trades, "updates": r.updates, "skipped": dict(r.skipped), "changes": r.changes[:10]}
 
     # ------------------------------------------------------------------ M5 reports
     def _final_day(self):
