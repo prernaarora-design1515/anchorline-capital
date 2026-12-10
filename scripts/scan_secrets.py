@@ -71,7 +71,10 @@ def scan_history() -> list[str]:
             if Path(path).name in FORBIDDEN_FILES:
                 findings.append(f"{rev[:8]}:{path}: forbidden file in history")
                 continue
-            findings += scan_text(f"{rev[:8]}:{path}", _git("cat-file", "-p", sha))
+            if Path(path).suffix in SKIP_SUFFIXES:
+                continue
+            blob = subprocess.run(["git", "cat-file", "-p", sha], cwd=ROOT, capture_output=True, check=True).stdout
+            findings += scan_text(f"{rev[:8]}:{path}", blob.decode("utf-8", errors="ignore"))
     return findings
 
 

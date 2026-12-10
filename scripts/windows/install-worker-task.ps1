@@ -11,13 +11,14 @@
 
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-$exe = Join-Path $repo ".venv\Scripts\anchorline.exe"
+# python.exe -m (not anchorline.exe): Windows Smart App Control blocks the unsigned pip-generated launcher.
+$exe = Join-Path $repo ".venv\Scripts\python.exe"
 if (-not (Test-Path $exe)) { throw "Not found: $exe. Create the venv and run 'pip install -e .[worker]' first." }
 New-Item -ItemType Directory -Force (Join-Path $repo "var") | Out-Null
 $log = Join-Path $repo "var\worker.log"
 
 # cmd /c so stdout+stderr of the watchdog and worker are appended to var\worker.log
-$action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"`"$exe`" supervise >> `"$log`" 2>&1`"" -WorkingDirectory $repo
+$action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"`"$exe`" -m anchorline.cli supervise >> `"$log`" 2>&1`"" -WorkingDirectory $repo
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
     -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) `

@@ -1,5 +1,24 @@
 # Progress
 
+## M9: Adversarial review - 2026-12-10 (mock-tested; two high findings need you)
+
+Full report: `docs/M9_REVIEW.md` (requirement table, drills, replay, limits, secrets, findings).
+
+| Item | Status |
+|---|---|
+| Requirement -> enforcement -> test table for rules 1-10 and safety rules | done |
+| Compare dry-run records (Alpaca / DB / email / dashboard) | **not possible**: the worker has never run a session (finding H1) |
+| Failure drills: crash mid-order, Gemini/Alpaca/EDGAR/DB/email down, duplicate scheduler, spend cap, halt, -30% gap, kill switch, injection | **mock-tested** (4 new drill tests; the rest already existed) |
+| 5-day replay with fake time and a mid-week squad email; no rule broken; ends flat | **mock-tested**, 3 seeds, 13-20 completed trades each |
+| Quotas and free-tier limits to 19 Dec | checked; Neon compute-hours is the tight one (M2) |
+| Secret scan of the tree and every commit | **0 findings** |
+| H2 single-ticker "stop trading X" paused all buying | **fixed** + 7 tests |
+| H3 Windows auto-start used the blocked `anchorline.exe` | **fixed** + test |
+| H1 no live dry-run session yet | **open: needs your approval** |
+| H4 real squad email not yet seen (auth header risk) | **open: needs one real email** |
+
+Done-when ("no high-severity finding open") is **not met** until H1 and H4 are done.
+
 ## M8: Dashboard - 2026-12-10 (mock-tested; previewed locally on the real Neon data; Vercel deploy needs approval)
 
 | Item | Status |

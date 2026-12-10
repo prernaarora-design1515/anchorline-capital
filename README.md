@@ -152,6 +152,11 @@ anchorline policy                   # the risk limits in force
 anchorline configure-account        # read no_shorting / margin; --apply sets them (ask first)
 ```
 
+## Review (M9)
+`docs/M9_REVIEW.md`: every pilot rule mapped to the code that enforces it and the tests that prove it,
+failure drills, a 5-day replay of 14-18 Dec with fake time (`tests/test_replay_window.py`), quota
+checks and a secret scan of the whole history (`python scripts/scan_secrets.py --history`).
+
 ## Dashboard (M8)
 Server-rendered, read-only, no login. `/` links to three views: `/operator` (Karthik: trades with news
 links, ideas not taken, positions, equity vs SPY, source trust and its history, outcomes by event,

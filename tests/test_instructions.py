@@ -357,3 +357,14 @@ def test_executor_policy_exit_reasons():
                       dry_run=False, created_at=NOW, updated_at=NOW)
         s.add(later); s.commit()
         assert ex._policy_exit(s, later, DEFAULT, []) is None  # an old sell order does not hit a newer trade
+
+
+@pytest.mark.parametrize("text,paused", [
+    ("Stop trading ACME please.", False), ("No more purchases of $TSLA.", False), ("Stop buying in NVDA.", False),
+    ("Stop trading for the rest of the week.", True), ("Please pause all new buying.", True),
+    ("stop buying now.", True), ("Stop trading ALL positions.", True)])
+def test_pause_keyword_is_not_triggered_by_a_single_ticker_ban(text, paused):
+    from anchorline.instructions.interpret import keyword_rules
+
+    changes, _ = keyword_rules(text)
+    assert any(c.field == "entries_enabled" and c.flag is False for c in changes) is paused

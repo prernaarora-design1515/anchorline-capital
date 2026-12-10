@@ -40,11 +40,22 @@ def forbidden(text: str) -> list[tuple[str, str]]:
     return [(k, msg) for k, rx, msg in FORBIDDEN if rx.search(text or "")]
 
 
+_TICKER_AFTER = re.compile(r"\s+(?:in\s+|of\s+|on\s+|into\s+)?\$?([A-Z]{1,5}(?:\.[A-Z])?)\b")
+
+
+def _names_a_ticker(text: str, m: re.Match) -> bool:
+    """"stop trading ACME" is about one ticker (a ban, for the model), not a pause of all buying.
+    Tickers are recognised only in capitals, so "stop buying for now" still pauses everything."""
+    nxt = _TICKER_AFTER.match(text, m.end())
+    return bool(nxt and nxt.group(1) not in _NOT_TICKERS)
+
+
 def keyword_rules(text: str) -> tuple[list[FieldChange], list[Action]]:
     changes: list[FieldChange] = []
     actions: list[Action] = []
     t = text or ""
-    pause, resume = _PAUSE.search(t), _RESUME.search(t)
+    pause = next((m for m in _PAUSE.finditer(t) if not _names_a_ticker(t, m)), None)
+    resume = next((m for m in _RESUME.finditer(t) if not _names_a_ticker(t, m)), None)
     if pause and not resume:
         changes.append(FieldChange(field="entries_enabled", op="set", flag=False, quote=pause.group(0)))
     elif resume and not pause:
