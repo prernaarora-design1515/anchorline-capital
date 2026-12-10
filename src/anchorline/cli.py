@@ -548,5 +548,70 @@ def main() -> None:
         sys.exit(3)
 
 
+
+# ---------------------------------------------------------------------------------------------- M10 release
+@cli.command("release-check")
+def release_check(
+    broker: bool = typer.Option(True, help="Also read the Alpaca account (read-only): equity, positions, orders."),
+    grading: bool = typer.Option(True, help="Require the report to go only to the squad address."),
+) -> None:
+    """Pre-window release checks (paper URL, start date, dry run off, recipients, clean account). No orders."""
+    from anchorline.ops.release import release_checks, upcoming_phases
+    from anchorline.timeutil import fmt_triple, utcnow
+
+    s = _settings("worker")
+    acct = positions = orders = None
+    sessions = []
+    if broker:
+        from datetime import timedelta
+
+        from anchorline.broker.alpaca import build_trading_client
+        from anchorline.execution.broker import AlpacaBroker
+
+        b = AlpacaBroker(build_trading_client(s), attempts=s.http_retry_attempts)  # paper URL enforced inside
+        a = b.account()
+        acct = {"equity": a.equity, "cash": a.cash}
+        positions, orders = len(b.positions()), len(b.open_orders())
+        today = utcnow().date()
+        sessions = b.sessions(today, today + timedelta(days=10))
+    checks = release_checks(s, today=utcnow().date(), acct=acct, positions=positions, open_orders=orders,
+                            grading=grading)
+    for c in checks:
+        typer.echo(f"[{'PASS' if c.ok else 'FAIL'}] {c.name}: {c.detail}")
+    if sessions:
+        typer.echo("Next scheduler phases (from Alpaca's calendar):")
+        for name, t in upcoming_phases(sessions, utcnow()):
+            f = fmt_triple(t)
+            typer.echo(f"  {f['ist']}  |  {f['et']}  {name}")
+    typer.echo("Orders placed: 0.")
+    raise typer.Exit(0 if all(c.ok for c in checks) else 1)
+
+
+@cli.command("reset-test-data")
+def reset_test_data_cmd(
+    apply: bool = typer.Option(False, "--apply", help="Actually delete. Without it, only shows what would go."),
+    confirm: str = typer.Option("", help='Must be "RESET" together with --apply.'),
+) -> None:
+    """Before the window: delete test decisions/trades/orders/reports/etc., reset trust to the priors.
+    Keeps sources, news, instruments and the inbound email log. Refuses on/after 14 Dec or while the worker runs."""
+    from anchorline.ops.release import ResetRefused, reset_test_data
+
+    s = _settings("ingest")
+    if apply and confirm != "RESET":
+        typer.echo('Refusing: pass --confirm RESET together with --apply.', err=True)
+        raise typer.Exit(2)
+    try:
+        out = reset_test_data(_session_factory(s), apply=apply)
+    except ResetRefused as e:
+        typer.echo(f"Refused: {e}", err=True)
+        raise typer.Exit(2)
+    key = "deleted" if apply else "would_delete"
+    for t, n in out[key].items():
+        typer.echo(f"  {t:<22} {n}")
+    for k, now_, prior in out["trust_reset"]:
+        typer.echo(f"  trust {k}: {now_:.3f} -> {prior:.3f}")
+    typer.echo("Applied." if out["applied"] else "Nothing changed (plan only). Add --apply --confirm RESET to do it.")
+
+
 if __name__ == "__main__":
     main()

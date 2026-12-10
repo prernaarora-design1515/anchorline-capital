@@ -1,5 +1,19 @@
 # Progress
 
+## M10: Freeze and submit - 2026-12-10 (prepared; the account/publish steps need you)
+
+Runbook and form checklist: `docs/RELEASE.md`. Readiness report: `docs/SUBMISSION_READINESS.md`.
+
+| Item | Status |
+|---|---|
+| README: architecture diagram, how a trade is decided, limits and why, why not the hottest name, sources and trust, email security, costs, assumptions, limitations, how to run | done |
+| `release-check`: paper URL, start date 14 Dec, dry run off, kill switch off, recipients = squad only, mailbox set, production, account $100k / 0 positions / 0 orders, next phases in IST/ET | **mock-tested** + **integration-tested** on the paper account (read-only): $100,000, 0 positions, 0 orders; dev settings correctly FAIL |
+| `reset-test-data`: plan by default; `--apply --confirm RESET`; keeps sources (trust reset to priors), news, inbound mail log; refuses on/after 14 Dec or while the worker runs | **mock-tested**; plan run on Neon (nothing to delete yet); **not applied** |
+| Trading cannot start before 14 Dec | enforced by `TRADING_START_DATE` + risk window (tests from M3) |
+| Switch to grading account, recipients to squad, DRY_RUN=false, ENVIRONMENT=production | **needs you** (docs/RELEASE.md B3) |
+| `doctor` on production, tag `v1.0`, stop Vercel auto-deploy | **needs you** (B5-B6) |
+| Verified from outside (Vercel link signed out, GitHub link signed out) | **not done**: dashboard not deployed, repo is private |
+
 ## M9: Adversarial review - 2026-12-10 (mock-tested; two high findings need you)
 
 Full report: `docs/M9_REVIEW.md` (requirement table, drills, replay, limits, secrets, findings).
