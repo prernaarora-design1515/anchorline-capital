@@ -51,6 +51,10 @@ M9 findings H2 (single-ticker "stop trading X" paused everything) and H3 (blocke
   **https://anchorline-capital-prerna-fcb2.vercel.app** (public: Vercel Authentication only on previews).
   It answers 503 "Unavailable" until `DATABASE_URL_READONLY` is set (below).
 - 3.2 dry-run session started 10 Dec 23:04 IST (see PROGRESS.md for the evidence).
+- 3.5 GitHub repo made public: https://github.com/prernaarora-design1515/anchorline-capital (checked
+  signed out; history secret scan 0 findings before publishing; `.env` not in the repo).
+- Dry run findings fixed: signals module failed to import (now an import-every-module test), and a 503
+  from the decision model now falls back to the second free model.
 
 **Still needed:**
 
