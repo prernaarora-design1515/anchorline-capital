@@ -84,15 +84,22 @@ def call_structured(guard: QuotaGuard, llm: LlmClient, *, role: str, system: str
                     out_model: type[T], check: Callable[[T], None] | None = None, max_output_tokens: int,
                     timeout_s: float, run_id: int | None = None) -> CallResult:
     """One logical call: pick a model within quota, call, validate; one retry on invalid output;
-    move to the fallback model on quota errors. Never raises for model/quota problems."""
+    move to the fallback model on quota errors, or after two transient errors (e.g. 503 overloaded).
+    Never raises for model/quota problems."""
     res = CallResult()
     schema = gemini_schema(out_model)
     req_hash = hashlib.sha256((system + "\n" + payload).encode()).hexdigest()
     invalid_tries = 0
-    for _ in range(4):  # bounded: at most 2 models x (1 call + 1 retry)
-        choice = guard.pick(role)
+    overloaded: set[str] = set()
+    transient: dict[str, int] = {}
+    last_transient = ""
+    for _ in range(6):  # bounded: at most 2 models x (2 calls + 1 retry on invalid output)
+        choice = guard.pick(role, skip=overloaded)
         if choice.model is None:
-            res.error = "llm_quota_exhausted: " + ", ".join(f"{m}={w}" for m, w in choice.reasons.items())
+            if overloaded:
+                res.error = f"llm_unavailable: {last_transient}"
+            else:
+                res.error = "llm_quota_exhausted: " + ", ".join(f"{m}={w}" for m, w in choice.reasons.items())
             return res
         model = choice.model
         t0 = time.monotonic()
@@ -108,9 +115,11 @@ def call_structured(guard: QuotaGuard, llm: LlmClient, *, role: str, system: str
             if cls == CLIENT:
                 res.error = f"llm_client_error: {str(e)[:200]}"
                 return res
-            if sum(1 for a in res.attempts if a.get("error") == "transient") >= 2:
-                res.error = f"llm_unavailable: {str(e)[:200]}"
-                return res
+            # Transient (503 overloaded, timeout): one more try on this model, then the next model.
+            transient[model] = transient.get(model, 0) + 1
+            last_transient = str(e)[:200]
+            if transient[model] >= 2:
+                overloaded.add(model)
             continue
         guard.record(role, model, input_tokens=resp.input_tokens, output_tokens=resp.output_tokens,
                      thoughts_tokens=resp.thoughts_tokens, latency_ms=int((time.monotonic() - t0) * 1000),

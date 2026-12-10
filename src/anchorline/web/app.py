@@ -116,8 +116,13 @@ def _page(name: str, build) -> HTMLResponse:
         with get_session_factory()() as s:
             ctx = build(s)
     except Exception as e:  # noqa: BLE001 - never leak connection details
-        html = ENV.get_template("base").render(title="Unavailable", updated=now) .replace(
-            "</main>", f"<p>The database cannot be reached right now ({type(e).__name__}). Please try again shortly.</p></main>")
+        from pydantic import ValidationError
+
+        msg = ("The dashboard is deployed but its read-only database connection (DATABASE_URL_READONLY) "
+               "is not configured yet." if isinstance(e, ValidationError) else
+               f"The database cannot be reached right now ({type(e).__name__}). Please try again shortly.")
+        html = ENV.get_template("base").render(title="Unavailable", updated=now).replace(
+            "</main>", f"<p>{msg}</p></main>")
         return HTMLResponse(html, status_code=503, headers={"Cache-Control": "no-store"})
     ctx.setdefault("updated", now)
     return HTMLResponse(ENV.get_template(name).render(**ctx),

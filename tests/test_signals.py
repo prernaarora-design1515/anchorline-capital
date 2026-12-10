@@ -389,3 +389,27 @@ def test_offline_demo_runs_without_credentials():
     for reason in ("suspected_injection", "event_not_tradeable", "ticker_ineligible", "direction_down", "below_threshold"):
         assert reason in r.output
     assert "Orders placed: 0" in r.output
+
+
+def test_overloaded_decision_model_503_falls_back_to_second_free_model(cfg):
+    w = World()
+    w.add("ACME")
+    busy = gerr.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE",
+                                            "message": "The model is overloaded. Please try again later."}})
+
+    def decide(p, m):
+        if m == cfg.gemini_model_decision:
+            return busy
+        return decision_json(ids=[json.loads(p)["untrusted_items"][-1]["id"]])
+
+    run(w, cfg, FakeLlm(decision=decide))
+    d = decisions(w)[0]
+    assert d.status == "proposed" and d.model == cfg.gemini_model_decision_fallback
+
+
+def test_both_decision_models_overloaded_gives_up_cleanly(cfg):
+    w = World()
+    w.add("ACME")
+    busy = gerr.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "overloaded"}})
+    rep = run(w, cfg, FakeLlm(decision=lambda p, m: busy))
+    assert decisions(w) == [] or all(d.status != "proposed" for d in decisions(w))

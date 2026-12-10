@@ -121,11 +121,12 @@ class QuotaGuard:
                     return "budget_cap"
         return None
 
-    def pick(self, role: str) -> Choice:
-        """First usable model for this role (primary, then fallback), or model=None."""
+    def pick(self, role: str, skip: frozenset[str] | set[str] = frozenset()) -> Choice:
+        """First usable model for this role (primary, then fallback), or model=None.
+        `skip`: models this call already found overloaded (HTTP 503/timeouts)."""
         ch = Choice(None)
         for m in self._models(role):
-            why = self.blocked_reason(role, m)
+            why = "unavailable_this_call" if m in skip else self.blocked_reason(role, m)
             if why is None:
                 ch.model = m
                 break

@@ -163,3 +163,10 @@ def test_job_error_details_are_not_shown_publicly(client):
         s.commit()
     t = client(sf).get("/operator").text
     assert "SMTPRecipientsRefused" in t and "ep-secret-host" not in t and "squad_1@" not in t
+
+
+def test_missing_database_setting_says_so_plainly(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL_READONLY", raising=False)
+    monkeypatch.setattr(webapp, "get_session_factory", webapp._session_factory)
+    r = TestClient(webapp.app).get("/")
+    assert r.status_code == 503 and "not configured yet" in r.text
