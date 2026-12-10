@@ -49,6 +49,8 @@ GROUPS: dict[str, str] = {
     "ALPACA_API_SECRET_KEY": "Alpaca",
     "DATABASE_URL": "Neon",
     "DATABASE_URL_READONLY": "Neon",
+    "FAMILY_SHARE_NUMERATOR": "Worker and deployment",
+    "FAMILY_SHARE_DENOMINATOR": "Worker and deployment",
     "GEMINI_MODEL_TRIAGE_FALLBACK": "Gemini",
     "GEMINI_MODEL_DECISION_FALLBACK": "Gemini",
     "GEMINI_TRIAGE_RPM": "Gemini",

@@ -95,7 +95,8 @@ It uses a broker wrapper with no order methods, and it exits non-zero if any che
 
 **Dashboard.** Vercel:
 1. Import the repo. Vercel detects FastAPI from `app.py` and installs only the base dependencies in `pyproject.toml`.
-2. Set exactly one variable: `DATABASE_URL_READONLY`.
+2. Set `DATABASE_URL_READONLY` (required) and optionally `FAMILY_SHARE_NUMERATOR` / `FAMILY_SHARE_DENOMINATOR`.
+   No broker, model or mailbox secret is ever set in Vercel.
 
 ## Safety
 - Rule 1: the worker and `doctor` refuse to start unless the trading URL is
@@ -150,6 +151,14 @@ anchorline execute                  # one live cycle on the PAPER account (recon
 anchorline policy                   # the risk limits in force
 anchorline configure-account        # read no_shorting / margin; --apply sets them (ask first)
 ```
+
+## Dashboard (M8)
+Server-rendered, read-only, no login. `/` links to three views: `/operator` (Karthik: trades with news
+links, ideas not taken, positions, equity vs SPY, source trust and its history, outcomes by event,
+policy changes, email log, health, cost per day), `/family` (one family's 1/14 share in plain language,
+configurable), `/summary` (Mr Anand: one screen). It reads only the database, so it still shows the last
+stored data when Alpaca is down. No keys, account ids or email addresses are shown. Preview locally:
+`.venv\Scripts\python.exe scripts\preview_dashboard.py` then open http://127.0.0.1:8765.
 
 ## Learning (M7)
 After each close, every closed trade updates the trust of the sources that supported it, judged on its

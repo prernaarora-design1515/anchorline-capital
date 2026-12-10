@@ -1,0 +1,247 @@
+"""Read-only queries for the dashboard. Everything comes from the shared database (the worker writes it),
+so the pages still show the last stored data when Alpaca is down.
+
+Privacy: no keys, account ids or email addresses ever leave this module. Senders are shown as
+"squad (verified)" or "outside sender"; costs appear only in the operator view.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import desc, func, select
+from sqlalchemy.orm import Session
+
+from anchorline.db.models import (Decision, EmailIn, EmailOut, Heartbeat, JobRun, LlmUsage, NewsItem, PolicyVersion,
+                                  PortfolioSnapshot, Source, Trade, TrustUpdate)
+from anchorline.timeutil import ensure_utc, utcnow
+
+ET_TZ = "America/New_York"
+HEARTBEAT_STALE = timedelta(minutes=5)
+ACTIVE = ("pending_entry", "open", "exiting", "trimming")
+
+
+def _f(x) -> float | None:
+    return None if x is None else float(x)
+
+
+def _iso(dt) -> str | None:
+    return ensure_utc(dt).isoformat() if dt else None
+
+
+def snapshots(s: Session, limit: int = 2000) -> list[PortfolioSnapshot]:
+    rows = s.scalars(select(PortfolioSnapshot).order_by(desc(PortfolioSnapshot.taken_at)).limit(limit)).all()
+    return list(reversed(rows))
+
+
+def account(s: Session, starting_equity: float) -> dict[str, Any]:
+    snaps = s.scalars(select(PortfolioSnapshot).order_by(desc(PortfolioSnapshot.taken_at)).limit(1)).all()
+    last = snaps[0] if snaps else None
+    if last is None:
+        return {"available": False, "starting_equity": starting_equity}
+    eq = float(last.equity)
+    # "Today's change": versus the last close snapshot before today's (ET) date, else the first snapshot.
+    from zoneinfo import ZoneInfo
+
+    et = ZoneInfo(ET_TZ)
+    today = ensure_utc(last.taken_at).astimezone(et).date()
+    start_today = datetime.combine(today, datetime.min.time(), et)
+    prev = s.scalars(select(PortfolioSnapshot).where(PortfolioSnapshot.taken_at < start_today)
+                     .order_by(desc(PortfolioSnapshot.taken_at)).limit(1)).first()
+    base = float(prev.equity) if prev is not None else starting_equity
+    return {"available": True, "equity": eq, "cash": float(last.cash),
+            "invested": _f(last.long_market_value) or 0.0, "as_of": _iso(last.taken_at),
+            "starting_equity": starting_equity, "return_abs": eq - starting_equity,
+            "return_pct": (eq / starting_equity - 1) if starting_equity else None,
+            "today_abs": eq - base, "today_pct": (eq / base - 1) if base else None,
+            "positions": {k: {"qty": float(v.get("qty") or 0), "mv": float(v.get("mv") or 0)}
+                          for k, v in (last.positions or {}).items()}}
+
+
+def curve(s: Session, starting_equity: float, max_points: int = 240) -> dict[str, Any]:
+    """Portfolio return and SPY return (both from the first snapshot), downsampled for a small SVG."""
+    snaps = snapshots(s)
+    if not snaps:
+        return {"points": [], "has_spy": False}
+    step = max(1, len(snaps) // max_points)
+    pts = snaps[::step]
+    if pts[-1] is not snaps[-1]:
+        pts.append(snaps[-1])
+    spy0 = next((float(x.spy_price) for x in snaps if x.spy_price), None)
+    out = []
+    for x in pts:
+        out.append({"t": _iso(x.taken_at), "port": float(x.equity) / starting_equity - 1,
+                    "spy": (float(x.spy_price) / spy0 - 1) if spy0 and x.spy_price else None})
+    return {"points": out, "has_spy": spy0 is not None}
+
+
+def svg_curve(c: dict[str, Any], w: int = 640, h: int = 200) -> str:
+    pts = c["points"]
+    if len(pts) < 2:
+        return ""
+    vals = [p["port"] for p in pts] + [p["spy"] for p in pts if p["spy"] is not None] + [0.0]
+    lo, hi = min(vals), max(vals)
+    if hi - lo < 0.002:
+        lo, hi = lo - 0.001, hi + 0.001
+    pad = 28
+
+    def xy(i, v):
+        x = pad + (w - pad - 8) * i / (len(pts) - 1)
+        y = 8 + (h - 24) * (hi - v) / (hi - lo)
+        return f"{x:.1f},{y:.1f}"
+
+    port = " ".join(xy(i, p["port"]) for i, p in enumerate(pts))
+    spy = " ".join(xy(i, p["spy"]) for i, p in enumerate(pts) if p["spy"] is not None)
+    zero_y = 8 + (h - 24) * (hi - 0) / (hi - lo)
+    parts = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Portfolio return versus SPY" class="chart">',
+             f'<line x1="{pad}" x2="{w - 8}" y1="{zero_y:.1f}" y2="{zero_y:.1f}" class="zero"/>',
+             f'<text x="2" y="14" class="ax">{hi:+.1%}</text><text x="2" y="{h - 12}" class="ax">{lo:+.1%}</text>',
+             f'<polyline points="{port}" class="port"/>']
+    if spy:
+        parts.append(f'<polyline points="{spy}" class="spy"/>')
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def trades(s: Session, limit: int = 200) -> list[dict[str, Any]]:
+    rows = s.scalars(select(Trade).where(Trade.dry_run.is_(False)).order_by(desc(Trade.created_at)).limit(limit)).all()
+    out = []
+    for t in rows:
+        out.append({"id": t.id, "ticker": t.ticker, "status": t.status, "thesis": t.thesis, "headline": t.headline,
+                    "source": t.source_name, "url": t.news_url, "published_at": _iso(t.news_published_at),
+                    "entered_at": _iso(t.entered_at), "entry_price": _f(t.entry_avg_price), "qty": _f(t.entry_qty),
+                    "exited_at": _iso(t.exited_at), "exit_price": _f(t.exit_avg_price), "exit_reason": t.exit_reason,
+                    "pnl": _f(t.realized_pnl), "return_pct": _f(t.return_pct), "spy_return_pct": _f(t.spy_return_pct),
+                    "planned_exit": t.planned_exit_date.isoformat() if t.planned_exit_date else None,
+                    "deadline": t.exit_deadline_session.isoformat() if t.exit_deadline_session else None,
+                    "stop": _f(t.stop_price), "target": _f(t.take_profit_price)})
+    return out
+
+
+def open_positions(s: Session, acct: dict[str, Any]) -> list[dict[str, Any]]:
+    live = s.scalars(select(Trade).where(Trade.status.in_(ACTIVE), Trade.dry_run.is_(False))).all()
+    pos = acct.get("positions") or {}
+    out = []
+    for t in live:
+        mv = (pos.get(t.ticker) or {}).get("mv")
+        out.append({"ticker": t.ticker, "qty": _f(t.current_qty or t.entry_qty), "entry_price": _f(t.entry_avg_price),
+                    "market_value": mv, "entered_at": _iso(t.entered_at), "planned_exit": t.planned_exit_date,
+                    "deadline": t.exit_deadline_session, "headline": t.headline, "url": t.news_url,
+                    "status": t.status})
+    known = {t["ticker"] for t in out}
+    for sym, p in pos.items():  # broker holds something without a trade record: show it plainly
+        if sym not in known:
+            out.append({"ticker": sym, "qty": p["qty"], "market_value": p["mv"], "status": "unexplained (being closed)",
+                        "entry_price": None, "entered_at": None, "planned_exit": None, "deadline": None,
+                        "headline": None, "url": None})
+    return out
+
+
+def ideas_not_taken(s: Session, limit: int = 60) -> list[dict[str, Any]]:
+    rows = s.scalars(select(Decision).where(Decision.status.in_(("rejected", "skipped")), Decision.mode == "live")
+                     .order_by(desc(Decision.created_at)).limit(limit)).all()
+    ids = {i for d in rows for i in (d.news_item_ids or {}).get("ids", [])[:1]}
+    news = {n.id: n for n in s.scalars(select(NewsItem).where(NewsItem.id.in_(ids)))} if ids else {}
+    out = []
+    for d in rows:
+        first = (d.news_item_ids or {}).get("ids", [None])[:1]
+        n = news.get(first[0]) if first else None
+        out.append({"at": _iso(d.created_at), "ticker": d.ticker, "stage": d.stage, "status": d.status,
+                    "score": _f(d.score), "reason": (d.reason or "")[:300], "headline": n.headline if n else None,
+                    "url": n.url if n else None})
+    return out
+
+
+def sources(s: Session) -> list[dict[str, Any]]:
+    out = []
+    for src in s.scalars(select(Source).order_by(Source.key)):
+        out.append({"key": src.key, "name": src.name, "prior": float(src.trust_prior), "trust": float(src.trust_score),
+                    "enabled": src.enabled, "last_ok": _iso(src.last_ok_at), "last_error_at": _iso(src.last_error_at)})
+    return out
+
+
+def trust_changes(s: Session, limit: int = 100) -> list[dict[str, Any]]:
+    q = (select(TrustUpdate, Source.name, Trade.ticker).join(Source, Source.id == TrustUpdate.source_id)
+         .join(Trade, Trade.id == TrustUpdate.trade_id).order_by(desc(TrustUpdate.created_at)).limit(limit))
+    return [{"at": _iso(u.created_at), "source": n, "ticker": tk, "before": float(u.trust_before),
+             "after": float(u.trust_after), "excess": _f(u.excess_return), "outcome": float(u.outcome),
+             "event_type": u.event_type} for u, n, tk in s.execute(q).all()]
+
+
+def by_event(s: Session) -> list[dict[str, Any]]:
+    from anchorline.learning.trust import outcomes_by_event
+
+    return outcomes_by_event(s)
+
+
+def policy_versions(s: Session) -> list[dict[str, Any]]:
+    return [{"version": v.version, "origin": v.origin, "at": _iso(v.effective_from), "diff": v.diff or {},
+             "note": (v.note or "").split(":")[0] if v.origin == "email" else (v.note or "")}
+            for v in s.scalars(select(PolicyVersion).order_by(desc(PolicyVersion.version)))]
+
+
+def email_log(s: Session, limit: int = 100) -> list[dict[str, Any]]:
+    out = []
+    for e in s.scalars(select(EmailIn).order_by(desc(EmailIn.fetched_at)).limit(limit)):
+        squad = bool(e.authenticated)
+        out.append({"at": _iso(e.received_at or e.fetched_at),
+                    "sender": "squad (verified)" if squad else "outside sender (not authorised)",
+                    "subject": ((e.subject or "(no subject)")[:120]) if squad else None,
+                    "classification": e.classification or "pending", "outcome": (e.outcome or "")[:200] if squad else None})
+    replies = [{"at": _iso(o.sent_at or o.created_at), "kind": o.kind, "status": o.status, "subject": o.subject[:120]}
+               for o in s.scalars(select(EmailOut).order_by(desc(EmailOut.created_at)).limit(limit))]
+    return out, replies
+
+
+def health(s: Session, now: datetime | None = None) -> dict[str, Any]:
+    now = now or utcnow()
+    hb = s.get(Heartbeat, "worker")
+    age = (now - ensure_utc(hb.last_beat_at)).total_seconds() if hb else None
+    since = now - timedelta(hours=24)
+    jobs = s.execute(select(JobRun.job_name, JobRun.status, func.count()).where(JobRun.started_at >= since)
+                     .group_by(JobRun.job_name, JobRun.status)).all()
+    per: dict[str, dict[str, int]] = defaultdict(dict)
+    for name, status, n in jobs:
+        per[name][status] = n
+    last_err = s.scalars(select(JobRun).where(JobRun.status == "error").order_by(desc(JobRun.started_at)).limit(5)).all()
+    srcs = s.scalars(select(Source).where(Source.enabled.is_(True))).all()
+    failing = [x.name for x in srcs if x.last_error_at and (not x.last_ok_at or x.last_error_at > x.last_ok_at)]
+    worker_ok = age is not None and age <= HEARTBEAT_STALE.total_seconds()
+    errors_24h = sum(v.get("error", 0) for v in per.values())
+    return {"worker_ok": worker_ok, "heartbeat_age_s": None if age is None else int(age),
+            "heartbeat_at": _iso(hb.last_beat_at) if hb else None, "phase": (hb.details or {}).get("phase") if hb else None,
+            "dry_run": (hb.details or {}).get("dry_run") if hb else None, "jobs_24h": dict(per),
+            "errors_24h": errors_24h, "recent_errors": [{"job": j.job_name, "at": _iso(j.started_at),
+                                                        "error": (j.error or "")[:160]} for j in last_err],
+            "failing_sources": failing,
+            "healthy": worker_ok and not failing and errors_24h <= 3}
+
+
+def cost_per_day(s: Session, hosting_usd_per_day: float = 0.0) -> list[dict[str, Any]]:
+    day = func.date(LlmUsage.created_at)
+    rows = s.execute(select(day, func.count(), func.sum(LlmUsage.input_tokens), func.sum(LlmUsage.output_tokens),
+                            func.sum(LlmUsage.thoughts_tokens), func.sum(LlmUsage.cost_usd))
+                     .group_by(day).order_by(desc(day)).limit(30)).all()
+    return [{"day": str(d), "calls": n, "input_tokens": int(i or 0), "output_tokens": int(o or 0) + int(th or 0),
+             "paid_equivalent_usd": float(c or 0), "actual_usd": 0.0, "hosting_usd": hosting_usd_per_day}
+            for d, n, i, o, th, c in rows]
+
+
+def completed_count(s: Session) -> int:
+    return s.scalar(select(func.count()).select_from(Trade).where(Trade.status == "closed", Trade.dry_run.is_(False),
+                                                                  Trade.entry_qty > 0)) or 0
+
+
+def recent_activity(s: Session, limit: int = 10) -> list[dict[str, Any]]:
+    """Plain-language buys and sells for the family view (no internals)."""
+    ev = []
+    for t in s.scalars(select(Trade).where(Trade.dry_run.is_(False), Trade.entered_at.is_not(None))
+                       .order_by(desc(Trade.entered_at)).limit(limit)):
+        ev.append({"at": _iso(t.entered_at), "what": f"Bought {t.ticker}", "why": t.headline})
+        if t.exited_at:
+            r = _f(t.return_pct)
+            ev.append({"at": _iso(t.exited_at), "what": f"Sold {t.ticker}",
+                       "why": None if r is None else f"{'gain' if r >= 0 else 'loss'} of {abs(r):.1%}"})
+    return sorted(ev, key=lambda x: x["at"] or "", reverse=True)[:limit]

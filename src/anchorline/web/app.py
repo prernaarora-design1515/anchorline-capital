@@ -67,23 +67,129 @@ def health() -> JSONResponse:
     return JSONResponse(payload, status_code=code, headers={"Cache-Control": "no-store"})
 
 
+# ---------------------------------------------------------------------------------------------- pages (M8)
+def _settings():
+    from anchorline.config import WebSettings
+
+    try:
+        return WebSettings()
+    except Exception:  # noqa: BLE001 - tests without env: defaults are enough for display
+        return None
+
+
+def _env():
+    from zoneinfo import ZoneInfo
+
+    from jinja2 import DictLoader, Environment, select_autoescape
+
+    from anchorline.web.templates import TEMPLATES
+
+    ist, et = ZoneInfo("Asia/Kolkata"), ZoneInfo("America/New_York")
+    env = Environment(loader=DictLoader(TEMPLATES), autoescape=select_autoescape(default=True, default_for_string=True))
+
+    def _dt(v):
+        from datetime import datetime
+
+        if not v:
+            return None
+        return ensure_utc(datetime.fromisoformat(v) if isinstance(v, str) else v)
+
+    env.filters.update({
+        "money": lambda v: "-" if v is None else f"${float(v):,.2f}",
+        "money_signed": lambda v: "-" if v is None else f"{'+' if float(v) >= 0 else '-'}${abs(float(v)):,.2f}",
+        "pct": lambda v: "-" if v is None else f"{float(v) * 100:+.2f}%",
+        "pct_plain": lambda v: "-" if v is None else f"{float(v) * 100:.1f}%",
+        "num": lambda v: "-" if v is None else f"{float(v):g}",
+        "cls": lambda v: "" if v is None else ("up" if float(v) > 0 else "dn" if float(v) < 0 else ""),
+        "when": lambda v: "-" if not _dt(v) else f"{_dt(v).astimezone(ist):%d %b %H:%M} IST / {_dt(v).astimezone(et):%d %b %H:%M} ET",
+        "when_short": lambda v: "-" if not _dt(v) else f"{_dt(v).astimezone(ist):%d %b %H:%M} IST",
+    })
+    return env
+
+
+ENV = _env()
+
+
+def _page(name: str, build) -> HTMLResponse:
+    now = utcnow()
+    try:
+        with get_session_factory()() as s:
+            ctx = build(s)
+    except Exception as e:  # noqa: BLE001 - never leak connection details
+        html = ENV.get_template("base").render(title="Unavailable", updated=now) .replace(
+            "</main>", f"<p>The database cannot be reached right now ({type(e).__name__}). Please try again shortly.</p></main>")
+        return HTMLResponse(html, status_code=503, headers={"Cache-Control": "no-store"})
+    ctx.setdefault("updated", now)
+    return HTMLResponse(ENV.get_template(name).render(**ctx),
+                        headers={"Cache-Control": "public, max-age=0, s-maxage=30, stale-while-revalidate=60"})
+
+
+def _common(s) -> dict:
+    from anchorline.web import data
+
+    cfg = _settings()
+    start = cfg.pilot_starting_equity if cfg else 100_000.0
+    acct = data.account(s, start)
+    opn = data.open_positions(s, acct) if acct.get("available") else data.open_positions(s, {})
+    return {"acct": acct, "open": opn, "n_open": len(opn), "n_done": data.completed_count(s),
+            "health": data.health(s), "updated": acct.get("as_of") or utcnow(), "start": start, "cfg": cfg}
+
+
 @app.get("/", response_class=HTMLResponse)
 def index() -> HTMLResponse:
-    payload, _ = _health_payload()
-    hb = payload.get("worker_last_heartbeat") or {}
-    html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Anchorline Capital</title>
-<style>body{{font-family:system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;line-height:1.5}}
-.k{{color:#555}}</style></head><body>
-<h1>Anchorline Capital</h1>
-<p><em>Paper-trading learning exercise. Not investment advice.</em></p>
-<p>The dashboard is under construction (milestone M0). System health:</p>
-<ul>
-<li><span class="k">Status:</span> {payload.get("status")}</li>
-<li><span class="k">Worker last heartbeat:</span> {hb.get("ist") or "none yet"} / {hb.get("et") or "-"}</li>
-<li><span class="k">Last updated:</span> {payload["checked_at"]["ist"]}</li>
-</ul>
-<p><a href="/health">/health (JSON)</a></p>
-</body></html>"""
-    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+    return _page("index", lambda s: {**_common(s), "title": "Home"})
+
+
+@app.get("/summary", response_class=HTMLResponse)
+def summary() -> HTMLResponse:
+    return _page("summary", lambda s: {**_common(s), "title": "Summary"})
+
+
+@app.get("/family", response_class=HTMLResponse)
+def family() -> HTMLResponse:
+    from anchorline.web import data
+
+    def build(s):
+        c = _common(s)
+        cfg = c["cfg"]
+        num, den = (cfg.family_share_numerator, cfg.family_share_denominator) if cfg else (1, 14)
+        frac = num / den
+        a = c["acct"]
+        eq = a.get("equity", c["start"])
+        cash = a.get("cash", c["start"])
+        hold = [{"name": sym, "value": p["mv"] * frac} for sym, p in (a.get("positions") or {}).items() if p["mv"]]
+        hold.append({"name": "Cash", "value": cash * frac})
+        total = sum(h["value"] for h in hold) or 1
+        for h in hold:
+            h["weight"] = h["value"] / total
+        fam = {"value": eq * frac, "start": c["start"] * frac, "abs": (eq - c["start"]) * frac,
+               "ret": a.get("return_pct"), "today": (a.get("today_abs") or 0) * frac, "today_pct": a.get("today_pct"),
+               "holdings": [h for h in hold if h["name"] != "Cash" or len(hold) > 1]}
+        return {**c, "title": "Family", "fam": fam, "share": {"num": num, "den": den, "frac": frac},
+                "activity": data.recent_activity(s)}
+    return _page("family", build)
+
+
+@app.get("/operator", response_class=HTMLResponse)
+def operator() -> HTMLResponse:
+    from anchorline.web import data
+
+    def build(s):
+        c = _common(s)
+        cv = data.curve(s, c["start"])
+        mails, sent = data.email_log(s)
+        return {**c, "title": "Operator", "chart": data.svg_curve(cv), "has_spy": cv["has_spy"],
+                "trades": data.trades(s), "ideas": data.ideas_not_taken(s), "sources": data.sources(s),
+                "trust": data.trust_changes(s), "events": data.by_event(s), "policies": data.policy_versions(s),
+                "mails": mails, "sent": sent, "costs": data.cost_per_day(s)}
+    return _page("operator", build)
+
+
+@app.get("/karthik", response_class=HTMLResponse)
+def karthik() -> HTMLResponse:
+    return operator()
+
+
+@app.get("/anand", response_class=HTMLResponse)
+def anand() -> HTMLResponse:
+    return summary()

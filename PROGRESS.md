@@ -1,5 +1,24 @@
 # Progress
 
+## M8: Dashboard - 2026-12-10 (mock-tested; previewed locally on the real Neon data; Vercel deploy needs approval)
+
+| Item | Status |
+|---|---|
+| Landing page without login linking to all three views; read-only (GET only) | **mock-tested**; **previewed locally** against Neon |
+| Operator view: trades + reasons + clickable news links, entry/exit/P&L, ideas not taken, positions, cash, equity vs SPY (inline SVG), source trust + history, outcomes by event, policy changes, email log, health, cost per day | **mock-tested** (populated DB) |
+| Family view: 1/14 share (configurable, stated on screen), plain language, no other family's data, no internal costs | **mock-tested** (maths checked) |
+| Summary view for Mr Anand: value, return, today's change, positions, trades completed, health | **mock-tested** |
+| Paper-trading / not-advice label and "last updated" on every page | **mock-tested** |
+| Phone layout | **checked** in the browser at 375x812 (local preview) |
+| Empty states; last stored data when Alpaca is down (reads only the DB); DB down -> friendly 503 without details | **mock-tested** |
+| No keys, account ids or email addresses exposed (outside senders collapsed to a count) | **mock-tested** on every page |
+| Serverless DB limits: NullPool on Neon's pooled host, no prepared statements; CDN caches pages 30 s | configured; not load-tested |
+| SPY price recorded on each portfolio snapshot for the curve | **mock-tested** wiring |
+| Read-only database role for Vercel (`scripts/create_readonly_role.sql`) | **needs your approval** (creates a database login) |
+| Deploy to Vercel (Hobby, free) and verify on the public URL in a private window, desktop and mobile; figures match Alpaca | **needs your approval** (publishes a public site); not done |
+
+Evidence: `pytest` 25 new tests in `tests/test_dashboard.py`; local preview of `/`, `/operator`, `/family` on Neon data.
+
 ## M7: Learning from outcomes - 2026-12-10 (mock-tested; runs on real trades once any close)
 
 Design: [docs/M7_LEARNING.md](docs/M7_LEARNING.md).

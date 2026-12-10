@@ -230,8 +230,16 @@ class Executor:
     def _snapshot(self, s: Session, acct, positions) -> None:
         last = s.scalars(select(PortfolioSnapshot).order_by(PortfolioSnapshot.taken_at.desc())).first()
         if last is None or (self.now - ensure_utc(last.taken_at)) >= timedelta(minutes=15):
+            spy = None
+            try:  # benchmark for the dashboard's equity curve; best effort
+                q = self.quote("SPY")
+                if q.bid and q.ask:
+                    spy = _dec((q.bid + q.ask) / 2)
+            except Exception:  # noqa: BLE001
+                spy = None
             s.add(PortfolioSnapshot(taken_at=self.now, kind="intraday", equity=_dec(acct.equity), cash=_dec(acct.cash),
                                     long_market_value=_dec(sum(p.market_value for p in positions.values())),
+                                    spy_price=spy,
                                     positions={k: {"qty": str(v.qty), "mv": v.market_value} for k, v in positions.items()}))
 
     # ------------------------------------------------------------------ 2. reconcile

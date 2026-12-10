@@ -61,6 +61,10 @@ class WebSettings(BaseSettings):
     environment: str = "development"
     log_level: str = "INFO"
     database_url_readonly: SecretStr
+    # Family view (M8): one representative family's share of the fund. Default 14 equal shares.
+    family_share_numerator: int = Field(1, ge=1)
+    family_share_denominator: int = Field(14, ge=1)
+    pilot_starting_equity: float = Field(100_000.0, gt=0)
 
     @property
     def sqlalchemy_url(self) -> str:
