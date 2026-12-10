@@ -116,40 +116,62 @@ def render(f: dict, summary: str, summary_source: str) -> str:
     if not f["sold"]:
         L.append("  Nothing sold.")
 
+    show = set(f.get("report_sections") or ()) or None  # None = every optional section (squad can trim, M6)
+
+    def want(name: str) -> bool:
+        return show is None or name in show
+
     tr = f["track_record"]
-    L += ["", RULE, "HOW TRADES HAVE TURNED OUT (all completed trades)",
+    if want("track_record"):
+        L += ["", RULE, "HOW TRADES HAVE TURNED OUT (all completed trades)",
           f"  {tr['completed']} completed of {tr['target']} target: {tr['wins']} won, {tr['losses']} lost, "
           f"realised {money(tr['realized_pnl'])}, average {pct(tr['avg_return_pct'])} per trade",
           f"  Exit reasons: {', '.join(f'{k} {v}' for k, v in tr['exit_reasons'].items()) or 'none yet'}"]
 
-    L += ["", RULE, f"OPEN POSITIONS ({len(f['open'])})"]
-    for t in f["open"]:
+    if want("open_positions"):
+        L += ["", RULE, f"OPEN POSITIONS ({len(f['open'])})"]
+    for t in (f["open"] if want("open_positions") else []):
         L.append(f"  {t['ticker']}: {t['current_qty'] or t['entry_qty'] or 0:g} sh, entry {money(t['entry_price'])}, "
                  f"now {money(t.get('current_price'))} ({pct(t.get('unrealized_pct'))}, {money(t.get('unrealized_pnl'))}); "
                  f"exit planned {t['planned_exit_date']}, deadline {t['exit_deadline']}")
-    if not f["open"]:
+    if not f["open"] and want("open_positions"):
         L.append("  None.")
 
-    L += ["", RULE, "SOURCE TRUST"]
-    for x in f["sources"]:
+    if want("source_trust"):
+        L += ["", RULE, "SOURCE TRUST"]
+    for x in (f["sources"] if want("source_trust") else []):
         ch = "" if x["change"] is None or abs(x["change"]) < 1e-9 else f" (changed {x['change']:+.3f})"
         L.append(f"  {x['name']}: {x['trust']:.3f}{ch}" + (f" - {x['reason']}" if x.get("reason") and ch else ""))
 
     p = f["policy"]
-    L += ["", RULE, f"POLICY IN FORCE: version {p['version']} ({p['origin']}, from {when(p['effective_from'])})",
+    P: list[str] = []
+    P += ["", RULE, f"POLICY IN FORCE: version {p['version']} ({p['origin']}, from {when(p['effective_from'])})",
           f"  New entries {'allowed' if p['entries_enabled'] else 'PAUSED'}; all positions closed by {p['final_day']}"]
     for k, v in p["changed_from_default"].items():
-        L.append(f"  {k}: {v['now']} (default {v['default']})")
+        P.append(f"  {k}: {v['now']} (default {v['default']})")
     for v in p["new_in_window"]:
-        L.append(f"  New since last report: version {v['version']} from {v['origin']}" + (f" - {v['note']}" if v["note"] else ""))
+        P.append(f"  New since last report: version {v['version']} from {v['origin']}" + (f" - {v['note']}" if v["note"] else ""))
     if not p["changed_from_default"] and not p["new_in_window"]:
-        L.append("  Defaults, no changes.")
+        P.append("  Defaults, no changes.")
+    if want("policy"):
+        L += P
+
+    m = f.get("mail") or {}
+    if m.get("instructions") or m.get("not_authorised"):
+        L += ["", RULE, "EMAIL"]
+        for x in m.get("instructions") or []:
+            L.append(f"  From the squad, {when(x['received_at'])}: \"{x['subject']}\" -> {x['outcome']}")
+        for x in m.get("not_authorised") or []:
+            L.append(f"  NOT AUTHORISED, ignored: {x['sender']}, {when(x['received_at'])}"
+                     + (f", \"{x['subject']}\"" if x.get("subject") else ""))
 
     c = f["cost"]
-    L += ["", RULE, "RUNNING COST",
+    C = ["", RULE, "RUNNING COST",
           f"  Actual spend: {money(c['actual_spend_usd'])} (Gemini free tier, no billing)",
           f"  Model calls: {c['window']['calls']} since last report, {c['total']['calls']} in total "
           f"(paid-tier equivalent {money(c['total']['paid_tier_equivalent_usd'])})"]
+    if want("cost"):
+        L += C
 
     L += ["", RULE, f"PROBLEMS ({len(f['problems'])})"]
     for x in f["problems"]:

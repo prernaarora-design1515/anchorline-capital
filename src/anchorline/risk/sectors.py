@@ -34,6 +34,8 @@ SUBDIVISIONS = [
     (6020, 6036, "Banks"),
 ]
 
+SECTOR_NAMES = tuple(dict.fromkeys([n for *_, n in SUBDIVISIONS] + [n for *_, n in DIVISIONS] + ["unknown"]))
+
 
 def sic_sector(sic: int | str | None) -> str | None:
     try:

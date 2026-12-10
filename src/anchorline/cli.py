@@ -485,6 +485,42 @@ def inbox_sync() -> None:
     typer.echo(f"listed={r.listed} new={r.new} duplicate={r.duplicate} authenticated={r.authenticated} errors={r.errors}")
 
 
+@cli.command("instructions")
+def instructions_cmd(send: bool = typer.Option(False, "--send", help="Also deliver queued replies to the squad address."),
+                     use_model: bool = typer.Option(True, "--model/--no-model", help="Use Gemini to read instructions.")) -> None:
+    """M6: act on stored squad mail (authenticated only). Replies are queued; sent only with --send."""
+    from anchorline.instructions.process import process_inbox
+    from anchorline.log import configure_logging
+
+    s = _settings("mail")
+    configure_logging("WARNING")
+    sf = _session_factory(s)
+    guard = llm = None
+    if use_model and getattr(s, "gemini_api_key", None):
+        from anchorline.signals.llm import GeminiClient
+        from anchorline.signals.quota import QuotaGuard
+
+        guard, llm = QuotaGuard(sf, s), GeminiClient(s.gemini_api_key.get_secret_value())
+    hold = (lambda *a, **k: (_ for _ in ()).throw(RuntimeError("not sent: run with --send"))) if not send else None
+    r = process_inbox(sf, s, guard=guard, llm=llm, send=hold, already_sent=(lambda *a: False) if not send else None)
+    typer.echo(f"seen={r.seen} changes={r.changes} questions={r.questions} irrelevant={r.irrelevant} "
+               f"not_authorised={r.not_authorised} stale={r.stale} deferred={r.deferred} replies={r.replies}")
+    for e in r.events:
+        typer.echo(f"  {e}")
+
+
+@cli.command("policy-history")
+def policy_history_cmd() -> None:
+    """Every policy version: who changed what, when (UTC)."""
+    from anchorline.instructions.process import policy_history
+
+    s = _settings("ingest")
+    for h in policy_history(_session_factory(s)):
+        typer.echo(f"v{h['version']} {h['origin']:8} from {h['effective_from']}  {h['note'] or ''}")
+        for k, (a, b) in (h["diff"] or {}).items():
+            typer.echo(f"    {k}: {a} -> {b}")
+
+
 def main() -> None:
     try:
         cli()

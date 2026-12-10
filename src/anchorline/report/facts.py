@@ -241,6 +241,25 @@ def collect(s: Session, *, kind: str, report_date: date, window_start: datetime,
                                               EmailOut.status == "failed")).all():
         f["problems"].append({"what": f"email {e.kind}", "detail": (e.last_error or "send failed")[:160]})
 
+    # ---------------------------------------------------------------- email (M6): instructions and unauthorised mail
+    from anchorline.db.models import EmailIn
+    from anchorline.email.inbox import redacted_sender
+
+    mails = s.scalars(select(EmailIn).where(EmailIn.processed_at >= ws, EmailIn.processed_at < we)
+                      .order_by(EmailIn.processed_at)).all()
+    f["mail"] = {
+        "instructions": [{"received_at": _iso(e.received_at), "classification": e.classification,
+                          "subject": (e.subject or "")[:120], "outcome": (e.outcome or "")[:200]}
+                         for e in mails if e.authenticated and e.classification != "irrelevant"],
+        # Not authorised: logged and listed here, never acted on. Sender shown as stored (domain only for
+        # outside senders, for privacy); subject only for mail claiming to be the squad address.
+        "not_authorised": [{"received_at": _iso(e.received_at), "sender": redacted_sender(e.from_addr or "")
+                            if "@" in (e.from_addr or "") and not (e.from_addr or "").startswith("*@") else e.from_addr,
+                            "subject": (e.subject or "")[:120] if e.subject else None, "why": (e.outcome or "")[:120]}
+                           for e in mails if e.classification in ("not_authorised", "stale")],
+    }
+    f["report_sections"] = list(pol.report_sections)
+
     # ---------------------------------------------------------------- what happens next
     f["final_day"] = (final_day or pol.final_day).isoformat()
     f["is_final_day"] = report_date >= (final_day or pol.final_day)

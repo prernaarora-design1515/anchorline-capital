@@ -151,6 +151,14 @@ anchorline policy                   # the risk limits in force
 anchorline configure-account        # read no_shorting / margin; --apply sets them (ask first)
 ```
 
+## Email instructions (M6)
+Only authenticated mail from `squad_1@pg27.mesaschool.co` can change conditions. Quoted and forwarded
+text is never an instruction. Gemini only proposes a structured change; code validates it against the
+pilot rules, stores a new policy version, brings positions into line, and replies once to the squad
+address. Live trading, secrets and new recipients are always refused. Details:
+[docs/M6_INSTRUCTIONS.md](docs/M6_INSTRUCTIONS.md). Commands: `anchorline instructions [--send]`,
+`anchorline policy-history`.
+
 ## Daily report (M5)
 
 Details: [docs/M5_REPORT.md](docs/M5_REPORT.md). Sent by the worker each trading day at 08:30 ET (19:00 IST),

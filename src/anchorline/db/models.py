@@ -285,6 +285,19 @@ class Order(Base):
     error: Mapped[str | None] = mapped_column(Text)
 
 
+class PilotAction(Base):
+    """A one-off order from authenticated email: sell one name, or everything. Applies to trades opened
+    before it was created; the executor sells them through its normal exit path (idempotent)."""
+
+    __tablename__ = "pilot_actions"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32))  # sell_ticker | sell_all
+    ticker: Mapped[str | None] = mapped_column(String(16))
+    email_in_id: Mapped[int | None] = mapped_column(ForeignKey("emails_in.id"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
 class Alert(Base):
     """Something a human should know about (shown in the report and dashboard). Never blocks exits."""
 

@@ -103,6 +103,22 @@ class Funnel:
         self.window_reason, self.prev_close = window_reason, prev_close
         self.guard = guard or QuotaGuard(sf, settings, now=lambda: self.now)
         self.rep = RunReport(mode=mode)
+        self.pol = None  # policy in force, loaded at the start of run() (M6 squad conditions)
+
+    def _apply_policy(self, pool: list[PoolItem]) -> list[PoolItem]:
+        """Squad conditions: drop items from banned sources, cap a source's trust where the squad said so."""
+        pol = self.pol
+        if pol is None:
+            return pool
+        out = []
+        for it in pool:
+            if it.source_key in pol.banned_sources:
+                continue
+            cap = pol.source_trust_caps.get(it.source_key)
+            if cap is not None and it.trust > cap:
+                it.trust = cap
+            out.append(it)
+        return out
 
     # ------------------------------------------------------------------ storage
     def _store(self, cand: Candidate, *, stage: str, action: str, status: str, reason: str, **fields) -> int | None:
@@ -133,7 +149,7 @@ class Funnel:
     # ------------------------------------------------------------------ stage 0
     def _candidates(self, s: Session) -> list[Candidate]:
         since = self.now - timedelta(hours=self.p.lookback_hours)
-        pool = load_pool(s, since=since, until=self.now)
+        pool = self._apply_policy(load_pool(s, since=since, until=self.now))
         groups: dict[tuple[str, str], list[PoolItem]] = defaultdict(list)
         for it in pool:
             groups[(it.ticker, it.group)].append(it)
@@ -169,6 +185,10 @@ class Funnel:
                 continue
             if len(c.flagged) == len(items):
                 self._skip(c, "rules", "suspected_injection")
+                continue
+            pol = self.pol
+            if pol is not None and (ticker in pol.banned_tickers or (pol.allowed_tickers and ticker not in pol.allowed_tickers)):
+                self._skip(c, "rules", "policy_ticker_restricted")
                 continue
             if ticker in self.holdings or ticker in self.open_orders:
                 self.rep.counts["rules:already_held"] += 1
@@ -258,7 +278,7 @@ class Funnel:
         with self.sf() as s:
             conflicting = self._conflicts(s, c.ticker)
             since = self.now - timedelta(hours=self.p.lookback_hours)
-            same_ticker = [p for p in load_pool(s, since=since, until=self.now) if p.ticker == c.ticker]
+            same_ticker = [p for p in self._apply_policy(load_pool(s, since=since, until=self.now)) if p.ticker == c.ticker]
         items = {i.id: i for i in c.items}
         for p in same_ticker:  # other recent items about the same stock, so the model sees the whole picture
             if p.event_type not in BLOCKING_EVENTS and p.id not in {x.id for x in conflicting}:
@@ -267,7 +287,8 @@ class Funnel:
         allowed = {i.id for i in items_l}
         policy = {"long_only": True, "max_holding_days": 3, "entry_day_counts_as_day_1": True,
                   "stop_loss_pct_range": [1, 10], "take_profit_pct_range": [1, 25],
-                  "freshness_hours": self.p.freshness_hours}
+                  "freshness_hours": self.p.freshness_hours,
+                  "standing_instructions_from_owners": list(self.pol.standing_instructions) if self.pol else []}
         payload = decision_payload(ticker=c.ticker, items=[i.as_row() for i in items_l],
                                    market=c.market.view(self.now), conflicting=[i.as_row() for i in conflicting],
                                    holdings=sorted(self.holdings), macro=macro if self.p.macro_context else [],
@@ -331,6 +352,9 @@ class Funnel:
             self.rep.run_id = run.id
         try:
             with self.sf() as s:
+                from anchorline.risk.policy import current
+
+                self.pol = current(s, now=self.now)[0]
                 cands = self._candidates(s)
                 macro = load_macro(s, since=self.now - timedelta(hours=24), until=self.now)
             self.rep.counts["candidates"] = len(cands)

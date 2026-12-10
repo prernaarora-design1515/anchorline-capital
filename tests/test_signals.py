@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 from anchorline.db.models import Decision, LlmUsage, SignalRun
 from anchorline.signals.pipeline import SignalParams, run_signals
+from anchorline.signals.prompts import PROMPT_VERSION
 from sighelp import NOW, FakeLlm, World, ctx, decision_json, market, triage_ok
 
 
@@ -51,7 +52,7 @@ def test_fresh_8k_earnings_becomes_a_checkable_proposal(cfg):
     assert float(d.take_profit_price) == pytest.approx(100.05 * 1.08, abs=1e-4)
     assert d.thesis and d.invalidation and d.planned_holding_days == 2
     assert d.stage_detail["direction"] == "up" and d.market_context["quote_feed"] == "iex"
-    assert d.model == cfg.gemini_model_decision and d.prompt_version == "m2-v1"
+    assert d.model == cfg.gemini_model_decision and d.prompt_version == PROMPT_VERSION
     with w.sf() as s:
         usage = s.scalars(select(LlmUsage)).all()
         assert [u.purpose for u in usage] == ["triage", "decision"]

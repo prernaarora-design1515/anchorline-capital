@@ -38,6 +38,7 @@ class Proposal:
     adv20_usd: float | None
     sector: str | None
     mode: str = "live"
+    source_keys: tuple[str, ...] = ()  # sources of the supporting news (M6 source bans)
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,16 @@ def evaluate(p: Proposal, q: Quote, book: Book, g: Gates, pol: Policy) -> RiskRe
     check("equity_positive", eq > 0, eq, ">0")
     check("linkable_news_reason", p.has_linkable_news, p.has_linkable_news, True)
     check("ticker_eligible", p.eligible is True, p.eligible, True)
+    # --- squad conditions (M6): bans and allow-lists from authenticated email ---
+    check("ticker_not_banned", p.ticker not in pol.banned_tickers, p.ticker, list(pol.banned_tickers))
+    check("ticker_allowed", not pol.allowed_tickers or p.ticker in pol.allowed_tickers, p.ticker,
+          list(pol.allowed_tickers) or "any")
+    p_sector = _sector_key(p.ticker, book, p.sector)
+    check("sector_not_banned", p_sector not in pol.banned_sectors, p_sector, list(pol.banned_sectors))
+    check("sector_allowed", not pol.allowed_sectors or p_sector in pol.allowed_sectors, p_sector,
+          list(pol.allowed_sectors) or "any")
+    check("source_not_banned", not pol.banned_sources or any(k not in pol.banned_sources for k in p.source_keys),
+          list(p.source_keys), list(pol.banned_sources))
     check("score_threshold", p.score >= pol.min_score, round(p.score, 4), pol.min_score)
     age_min = (g.now - p.created_at).total_seconds() / 60
     check("proposal_fresh", 0 <= age_min <= pol.max_proposal_age_min, round(age_min, 1), pol.max_proposal_age_min)

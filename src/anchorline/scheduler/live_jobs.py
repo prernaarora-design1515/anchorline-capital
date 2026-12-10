@@ -83,7 +83,24 @@ class LiveJobs:
         from anchorline.email.inbox import sync_inbox
 
         r = sync_inbox(self.sf, self.s)
-        return {"listed": r.listed, "new": r.new, "authenticated": r.authenticated, "errors": r.errors[:10]}
+        out = {"listed": r.listed, "new": r.new, "authenticated": r.authenticated, "errors": r.errors[:10]}
+        # M6: act on what was stored (authenticated squad mail only), then deliver replies once.
+        from anchorline.instructions.process import process_inbox
+
+        guard, llm = self._llm()
+        p = process_inbox(self.sf, self.s, guard=guard, llm=llm)
+        out["instructions"] = {"seen": p.seen, "changes": p.changes, "questions": p.questions,
+                               "not_authorised": p.not_authorised, "stale": p.stale, "deferred": p.deferred,
+                               "replies": p.replies, "events": p.events[:10]}
+        return out
+
+    def _llm(self):
+        if getattr(self.s, "gemini_api_key", None):
+            from anchorline.signals.llm import GeminiClient
+            from anchorline.signals.quota import QuotaGuard
+
+            return QuotaGuard(self.sf, self.s), GeminiClient(self.s.gemini_api_key.get_secret_value())
+        return None, None
 
     def after_close(self, sd: SessionDay) -> dict:
         return after_close_summary(self.sf, self.broker, sd, max_per_day=None)
@@ -102,18 +119,17 @@ class LiveJobs:
         from anchorline.scheduler.plan import due_reports
 
         hh, mm = (int(x) for x in self.s.report_time_et.split(":"))
-        due = due_reports(now, cal, final_day=self._final_day(), report_time=dtime(hh, mm))
+        with self.sf() as s:
+            from anchorline.risk.policy import current
+
+            pol_time = current(s)[0].report_time_et  # the squad may move it by email (M6)
+        due = due_reports(now, cal, final_day=self._final_day(), report_time=pol_time or dtime(hh, mm))
         return [(k, d) for k, d in due if not is_sent(self.sf, report_key(k, d))]
 
     def report(self, kind: str, d) -> dict:
         from anchorline.report.send import send_report
 
-        guard = llm = None
-        if getattr(self.s, "gemini_api_key", None):
-            from anchorline.signals.llm import GeminiClient
-            from anchorline.signals.quota import QuotaGuard
-
-            guard, llm = QuotaGuard(self.sf, self.s), GeminiClient(self.s.gemini_api_key.get_secret_value())
+        guard, llm = self._llm()
         try:
             broker = self.broker
         except Exception:  # noqa: BLE001 - report still goes out from the last snapshot

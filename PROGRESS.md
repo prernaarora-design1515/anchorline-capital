@@ -1,5 +1,29 @@
 # Progress
 
+## M6: Email instructions - 2026-12-10 (mock-tested; integration-tested on the real inbox; live end-to-end blocked)
+
+Design: [docs/M6_INSTRUCTIONS.md](docs/M6_INSTRUCTIONS.md).
+
+| Item | Status |
+|---|---|
+| Exactly once per Message-ID; claim + policy + actions + reply in one transaction | **mock-tested** (duplicate delivery, restart, second run) |
+| Authentication before reading: exact From + Gmail DKIM/SPF verdict; spoof, display-name, look-alike, other @pg27 rejected | **mock-tested**; **integration-tested**: all 38 real emails in the system inbox classed not_authorised, none acted on, none answered |
+| Quoted and forwarded text never treated as an instruction (also when a model proposes it) | **mock-tested** |
+| Classification: condition change / question / not authorised / irrelevant (+ stale) | **mock-tested** |
+| Validated, versioned policy diff; later change overrides earlier; full history | **mock-tested**; `anchorline policy-history` |
+| Fields: cap, size, cash floor, holding period, trade limits, ticker/sector bans and allow-lists, pause/resume, sell one/all, source bans and trust caps, report time and sections, standing instructions | **mock-tested** |
+| Out-of-bounds requests refused and explained (e.g. cap 15%); cautious readings stated | **mock-tested** |
+| Never allowed: live trading, secrets, new recipients | **mock-tested** (fixed rules, independent of the model) |
+| Positions brought into compliance (bans, allow-lists, shorter holding, sell orders; keep-existing option) | **mock-tested** (executor `_policy_exit`, risk-engine checks) |
+| Reply to the squad address only, once, threaded; failed send retried without re-applying | **mock-tested** |
+| Unauthorised and stale mail listed in the next daily report | **mock-tested** |
+| Migration 0006 (`pilot_actions`) | **applied to Neon** (revision 0006) |
+| One real end-to-end test through the mailbox | **blocked**: needs one email from `squad_1@pg27.mesaschool.co` (or another @pg27 account) to the system address. Also needed to confirm that same-domain Workspace mail carries an Authentication-Results header; if it does not, genuine squad mail is rejected (fails closed) and the system address would have to move to a personal Gmail before submission |
+| Gemini reading real instructions | **not live-verified** (no real squad email yet); fake model in tests |
+
+Evidence: `pytest` 454 passed (31 new in `tests/test_instructions.py`, 14+ distinct emails);
+`anchorline instructions --no-model` on Neon: `seen=38 not_authorised=38`, no replies queued.
+
 ## M5: Daily email report - 2026-12-09 (mock-tested; real send blocked by credentials)
 
 Design: [docs/M5_REPORT.md](docs/M5_REPORT.md).
@@ -12,8 +36,8 @@ Design: [docs/M5_REPORT.md](docs/M5_REPORT.md).
 | Exactly one per day: unique keys, frozen text, attempt recorded before send, Gmail Sent-folder check before any resend | **mock-tested** |
 | Retry on failure, late rather than never (15-minute slots until the close) | **mock-tested** through the scheduler |
 | Final wrap-up after the 18 Dec close | **mock-tested** (due-time rules) |
-| Migration 0005 (`reports` table) | tested up/down/up on a temporary SQLite DB; **not yet applied to Neon** (needs your OK) |
-| Real sample at a test address | **blocked by credentials**: MAIL_ADDRESS, GMAIL_APP_PASSWORD and a test REPORT_RECIPIENTS are empty |
+| Migration 0005 (`reports` table) | tested up/down/up on a temporary SQLite DB; **applied to Neon** 2026-12-09 |
+| Real sample at a test address | credentials set and Gmail **live-verified** (`mail-check` round trip, 2026-12-10); sample not sent yet (sending needs your OK: `anchorline report-send-test --demo`) |
 | Paid-only items | none |
 
 Evidence: `pytest` 421 passed; `anchorline report-preview --demo` and `--hours 72` (Neon, read-only:

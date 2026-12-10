@@ -29,7 +29,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from anchorline.db.models import Alert, Decision, Instrument, Lease, NewsItem, Order, PortfolioSnapshot, Source, Trade
+from anchorline.db.models import (Alert, Decision, Instrument, Lease, NewsItem, Order, PilotAction, PortfolioSnapshot,
+                                  Source, Trade)
 from anchorline.execution.broker import (
     ET, Broker, BrokerError, BrokerOrder, DuplicateClientOrderId, OrderSpec, SessionDay, calendar_window,
     deadline_session, session_for,
@@ -308,7 +309,7 @@ class Executor:
         t.entry_session_date = self.now.astimezone(ET).date()
         t.exit_deadline_session = deadline_session(sessions, t.entry_session_date, 3)
         d = s.get(Decision, t.decision_id)
-        planned = max(1, min(3, (d.planned_holding_days if d else None) or 3))
+        planned = max(1, min(pol.max_holding_sessions, (d.planned_holding_days if d else None) or 3))
         if t.entry_session_date >= pol.final_day:  # last day: an entry must be closable that same day
             planned = 1
         t.planned_exit_date = deadline_session(sessions, t.entry_session_date, planned)
@@ -359,6 +360,35 @@ class Executor:
             self._closed(s, t, "broker_flat_unexplained", None, None)
         return True
 
+    def _policy_exit(self, s, t: Trade, pol: Policy, sessions) -> str | None:
+        """Exits ordered by the squad (M6): an explicit sell, a ban, or a shorter holding period."""
+        acts = s.scalars(select(PilotAction).where(PilotAction.created_at >= ensure_utc(t.created_at))).all()
+        for a in acts:
+            if a.kind == "sell_all" or (a.kind == "sell_ticker" and (a.ticker or "").upper() == t.ticker):
+                return f"instruction:{a.id}"
+        if t.ticker not in pol.ban_exempt_tickers:
+            if t.ticker in pol.banned_tickers:
+                return "policy_ticker_banned"
+            if pol.allowed_tickers and t.ticker not in pol.allowed_tickers:
+                return "policy_ticker_not_allowed"
+            if pol.banned_sectors or pol.allowed_sectors:
+                inst = s.scalars(select(Instrument).where(Instrument.symbol == t.ticker)
+                                 .order_by(Instrument.as_of.desc())).first()
+                sector = (inst.sector if inst else None) or "unknown"
+                if sector in pol.banned_sectors:
+                    return "policy_sector_banned"
+                if pol.allowed_sectors and sector not in pol.allowed_sectors:
+                    return "policy_sector_not_allowed"
+        if pol.max_holding_sessions < 3 and t.entry_session_date:
+            try:
+                dl = deadline_session(sessions, t.entry_session_date, pol.max_holding_sessions)
+            except BrokerError:
+                return None
+            et = self.now.astimezone(ET)
+            if et.date() > dl or (et.date() == dl and et.time() >= pol.time_exit_start_et):
+                return "policy_holding_period"
+        return None
+
     def _exit_due(self, t: Trade, pol: Policy, sessions) -> str | None:
         et = self.now.astimezone(ET)
         if et.date() == pol.final_day and et.time() >= pol.final_day_flatten_et:
@@ -380,7 +410,7 @@ class Executor:
         if held != t.current_qty:
             self.rep.ev(f"{t.ticker}: broker holds {held}, record said {t.current_qty}; broker wins")
             t.current_qty = held
-        why = self._exit_due(t, pol, sessions)
+        why = self._policy_exit(s, t, pol, sessions) or self._exit_due(t, pol, sessions)
         if why:
             t.status, t.exit_reason = "exiting", why
             self.rep.ev(f"{t.ticker}: exit due ({why}); cancelling protection then selling")
@@ -505,7 +535,7 @@ class Executor:
             created_at=ensure_utc(d.created_at), has_linkable_news=linkable,
             eligible=inst.eligible if inst else None, last_close=float(inst.last_close) if inst and inst.last_close else None,
             adv20_usd=float(inst.adv20_usd) if inst and inst.adv20_usd else None, sector=inst.sector if inst else None,
-            mode=d.mode)
+            mode=d.mode, source_keys=tuple(sorted({src.key for _, src in news})))
         return p, news, inst
 
     def enter(self, s: Session, pol: Policy, pol_id: int, acct, positions, sessions) -> None:
@@ -545,17 +575,17 @@ class Executor:
                 s.commit()
                 continue
             d.status = rr.verdict
-            self._open_trade(s, d, rr, news, pol_id, sessions)
+            self._open_trade(s, d, rr, news, pol_id, sessions, pol.max_holding_sessions)
             book.open_buy_notional[d.ticker] = rr.qty * float(rr.limit_price)
             book.buys_today += 1
             if inst and inst.sector:
                 book.sectors[d.ticker] = inst.sector
 
-    def _open_trade(self, s, d: Decision, rr: engine.RiskResult, news, pol_id: int, sessions) -> None:
+    def _open_trade(self, s, d: Decision, rr: engine.RiskResult, news, pol_id: int, sessions, hold: int = 3) -> None:
         lead_news, lead_src = max(news, key=lambda x: x[0].published_at)
         entry_day = self.now.astimezone(ET).date()
         try:
-            deadline = deadline_session(sessions, entry_day, 3)
+            deadline = deadline_session(sessions, entry_day, hold)
         except BrokerError:
             deadline = entry_day + timedelta(days=5)
         t = Trade(decision_id=d.id, ticker=d.ticker, status="pending_entry", headline=lead_news.headline,

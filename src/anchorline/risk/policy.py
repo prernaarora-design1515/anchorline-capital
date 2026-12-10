@@ -11,12 +11,19 @@ from __future__ import annotations
 from datetime import date, time
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from anchorline.db.models import PolicyVersion
+from anchorline.risk.sectors import SECTOR_NAMES
 from anchorline.timeutil import utcnow
+
+TICKER_RE = re.compile(r"^[A-Z]{1,5}([.-][A-Z])?$")
+REPORT_SECTIONS = ("track_record", "open_positions", "source_trust", "policy", "cost")  # optional; the rest always
+SOURCE_KEYS = ("sec_8k", "sec_form4", "alpaca_benzinga", "fed_press", "bls_releases", "bea_releases")
 
 
 class Policy(BaseModel):
@@ -53,6 +60,80 @@ class Policy(BaseModel):
     final_day_flatten_et: time = time(15, 30)
     close_unexplained_positions: bool = True  # Q2 default: close at next safe moment + alert
     entries_enabled: bool = True
+    # --- set by authenticated email (M6); empty = no restriction ---
+    banned_tickers: tuple[str, ...] = ()
+    allowed_tickers: tuple[str, ...] = ()  # non-empty = buy only these
+    banned_sectors: tuple[str, ...] = ()
+    allowed_sectors: tuple[str, ...] = ()  # non-empty = buy only in these
+    ban_exempt_tickers: tuple[str, ...] = ()  # held names the squad said to keep despite a new ban
+    banned_sources: tuple[str, ...] = ()  # source keys whose items never support a trade
+    source_trust_caps: dict[str, float] = Field(default_factory=dict)  # source key -> max trust used
+    report_time_et: time | None = None  # None = REPORT_TIME_ET setting
+    report_sections: tuple[str, ...] = ()  # optional sections to include; empty = all
+    standing_instructions: tuple[str, ...] = ()  # free text from the squad, passed to the decision model
+
+    @field_validator("banned_tickers", "allowed_tickers", "ban_exempt_tickers", mode="before")
+    @classmethod
+    def _tickers(cls, v):
+        out = tuple(dict.fromkeys(str(x).strip().upper().lstrip("$") for x in (v or ())))
+        bad = [x for x in out if not TICKER_RE.match(x)]
+        if bad:
+            raise ValueError(f"not a valid ticker: {bad}")
+        if len(out) > 200:
+            raise ValueError("at most 200 tickers")
+        return out
+
+    @field_validator("banned_sectors", "allowed_sectors", mode="before")
+    @classmethod
+    def _sectors(cls, v):
+        names = {n.lower(): n for n in SECTOR_NAMES}
+        out = []
+        for x in v or ():
+            n = names.get(str(x).strip().lower())
+            if n is None:
+                raise ValueError(f"unknown sector {x!r}; known: {', '.join(SECTOR_NAMES)}")
+            out.append(n)
+        return tuple(dict.fromkeys(out))
+
+    @field_validator("banned_sources", mode="before")
+    @classmethod
+    def _sources(cls, v):
+        out = tuple(dict.fromkeys(str(x).strip().lower() for x in (v or ())))
+        bad = [x for x in out if x not in SOURCE_KEYS]
+        if bad:
+            raise ValueError(f"unknown source {bad}; known: {', '.join(SOURCE_KEYS)}")
+        return out
+
+    @field_validator("source_trust_caps", mode="before")
+    @classmethod
+    def _caps(cls, v):
+        out = {}
+        for k, x in dict(v or {}).items():
+            k = str(k).strip().lower()
+            if k not in SOURCE_KEYS:
+                raise ValueError(f"unknown source {k!r}")
+            x = float(x)
+            if not 0.0 <= x <= 1.0:
+                raise ValueError("trust caps must be between 0 and 1")
+            out[k] = x
+        return out
+
+    @field_validator("report_sections", mode="before")
+    @classmethod
+    def _sections(cls, v):
+        out = tuple(dict.fromkeys(str(x).strip().lower() for x in (v or ())))
+        bad = [x for x in out if x not in REPORT_SECTIONS]
+        if bad:
+            raise ValueError(f"unknown report section {bad}; optional sections: {', '.join(REPORT_SECTIONS)}")
+        return out
+
+    @field_validator("standing_instructions", mode="before")
+    @classmethod
+    def _instructions(cls, v):
+        out = tuple(" ".join(str(x).split())[:500] for x in (v or ()) if str(x).strip())
+        if len(out) > 10:
+            raise ValueError("at most 10 standing instructions")
+        return out
 
     @model_validator(mode="after")
     def _consistent(self) -> "Policy":
@@ -60,6 +141,8 @@ class Policy(BaseModel):
             raise ValueError("need target_position_pct < trim_trigger_pct < hard_cap_pct")
         if self.stop_loss_pct_min >= self.stop_loss_pct_max:
             raise ValueError("stop_loss_pct_min must be below stop_loss_pct_max")
+        if self.report_time_et is not None and not time(6, 0) <= self.report_time_et <= time(9, 0):
+            raise ValueError("report time must be between 06:00 and 09:00 ET (before the 09:30 open)")
         if self.time_exit_start_et >= time(15, 55) or self.final_day_flatten_et >= time(15, 50):
             raise ValueError("exits must start well before the 16:00 ET close")
         return self
@@ -88,7 +171,7 @@ def current(s: Session, *, now=None) -> tuple[Policy, int]:
 
 
 def propose_change(s: Session, changes: dict[str, Any], *, origin: str, note: str | None = None,
-                   email_in_id: int | None = None, now=None) -> PolicyVersion:
+                   email_in_id: int | None = None, now=None, commit: bool = True) -> PolicyVersion:
     """Validate and store a new version. Raises ValueError (pydantic) if any bound is broken."""
     base, _ = current(s, now=now)
     new = Policy.model_validate({**as_params(base), **changes})
@@ -98,5 +181,8 @@ def propose_change(s: Session, changes: dict[str, Any], *, origin: str, note: st
     row = PolicyVersion(version=(last.version if last else 0) + 1, origin=origin, params=new_p, diff=diff,
                         note=note, email_in_id=email_in_id, effective_from=now or utcnow())
     s.add(row)
-    s.commit()
+    if commit:
+        s.commit()
+    else:
+        s.flush()
     return row

@@ -83,6 +83,7 @@ class PoolItem:
     summary: str | None
     body: str | None
     meta: dict[str, Any] = field(default_factory=dict)
+    source_key: str = ""
 
     def as_row(self) -> dict[str, Any]:
         return {"id": self.id, "source_name": self.source_name, "trust": self.trust,
@@ -102,7 +103,7 @@ def load_pool(s: Session, *, since: datetime, until: datetime) -> list[PoolItem]
             id=ni.id, ticker=t.symbol, eligible=t.eligible, ineligible_reason=t.ineligible_reason,
             group=ni.dedup_group or f"g{ni.id}", published_at=ensure_utc(ni.published_at), event_type=ni.event_type,
             source_id=src.id, source_name=src.name, source_kind=src.kind, trust=float(src.trust_score),
-            headline=ni.headline, summary=ni.summary, body=ni.body, meta=ni.meta or {},
+            headline=ni.headline, summary=ni.summary, body=ni.body, meta=ni.meta or {}, source_key=src.key,
         ))
     return out
 

@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 
-def send_email(settings, to: list[str], subject: str, text: str, *, idempotency_key: str | None = None) -> str:
+def send_email(settings, to: list[str], subject: str, text: str, *, idempotency_key: str | None = None,
+               in_reply_to: str | None = None) -> str:
     if settings.mail_transport == "gmail":
         from anchorline.email import gmail_client
 
-        return gmail_client.send_email(settings, to, subject, text, idempotency_key=idempotency_key)
+        return gmail_client.send_email(settings, to, subject, text, idempotency_key=idempotency_key,
+                                       in_reply_to=in_reply_to)
     from anchorline.email import resend_client
 
     return resend_client.send_email(settings, to, subject, text, idempotency_key=idempotency_key)
