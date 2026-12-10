@@ -9,6 +9,9 @@ is caught up.
 
 from __future__ import annotations
 
+import threading
+import time
+
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -50,7 +53,8 @@ class Scheduler:
                  sessions: Callable[[date, date], list[SessionDay]], now: Callable[[], datetime],
                  after_close: Callable[[SessionDay], dict] | None = None, holder: str = "worker",
                  heartbeat_file: Path | None = None, max_error_ticks: int = 5, lease_seconds: int = 180,
-                 beat_details: dict | None = None, reports=None):
+                 beat_details: dict | None = None, reports=None, job_max_seconds: float = 900.0,
+                 keepalive_seconds: float = 30.0):
         self.sf, self.jobs, self._sessions, self._now = sf, jobs, sessions, now
         self.after_close, self.holder, self.hb_file = after_close, holder, heartbeat_file
         self.max_error_ticks, self.lease_seconds = max_error_ticks, lease_seconds
@@ -58,6 +62,9 @@ class Scheduler:
         # reports: object with due_reports(now, cal) -> [(kind, date)] (already-sent ones filtered out)
         # and report(kind, date) -> dict. Optional (tests and the M0 worker run without it).
         self.reports = reports
+        # A long job (signals: many market-data and LLM calls) keeps the heartbeat fresh, but only up to
+        # job_max_seconds: a job stuck longer than that stops beating and the watchdog restarts us.
+        self.job_max_seconds, self.keepalive_seconds = job_max_seconds, keepalive_seconds
         self.error_ticks = 0
         self._cal: tuple[date, list[SessionDay]] | None = None
 
@@ -113,6 +120,30 @@ class Scheduler:
             self.hb_file.parent.mkdir(parents=True, exist_ok=True)
             self.hb_file.write_text(self.now.isoformat(), encoding="utf-8")
 
+    def _run(self, name: str, key: str, fn: Callable[[], dict], ph: str) -> JobOutcome:
+        """run_job with a bounded keepalive: the heartbeat stays fresh while the job works normally."""
+        stop = threading.Event()
+        started = time.monotonic()
+
+        def keepalive() -> None:
+            while not stop.wait(self.keepalive_seconds):
+                if time.monotonic() - started > self.job_max_seconds:
+                    log.error("job_over_time_limit", job=name, seconds=int(time.monotonic() - started))
+                    return  # stop beating: the watchdog sees a stall and restarts the worker
+                try:
+                    self._beat(f"{ph}:{name}")
+                except Exception as e:  # noqa: BLE001
+                    log.error("keepalive_failed", error=str(e)[:300])
+
+        t = threading.Thread(target=keepalive, name=f"keepalive-{name}", daemon=True)
+        t.start()
+        try:
+            return run_job(self.sf, name, key, fn, now=self._now)
+        finally:
+            stop.set()
+            t.join(timeout=5)
+            self._beat(ph)
+
     # ------------------------------------------------------------------ tick
     def tick(self) -> TickReport:
         rep = TickReport()
@@ -134,13 +165,12 @@ class Scheduler:
                 minutes = {"execute": 1, "ingest": 10, "inbox": 15}.get(name)
             if fn is None or minutes is None:
                 continue
-            rep.outcomes.append(run_job(self.sf, name, bucket_key(self.now, minutes), fn, now=self._now))
+            rep.outcomes.append(self._run(name, bucket_key(self.now, minutes), fn, ph))
         if self.after_close is not None and cal is not None and ph not in ("session", "opening_wait", "closing"):
             last = [x for x in cal if x.close <= self.now]
             if last:
                 sd = last[-1]
-                rep.outcomes.append(run_job(self.sf, "after_close", sd.date.isoformat(), lambda: self.after_close(sd),
-                                            now=self._now))
+                rep.outcomes.append(self._run("after_close", sd.date.isoformat(), lambda: self.after_close(sd), ph))
         if self.reports is not None and cal is not None:
             try:
                 due = self.reports.due_reports(self.now, cal)
@@ -149,8 +179,7 @@ class Scheduler:
                 due = []
             for kind, d in due:
                 key = f"{kind}:{d.isoformat()}/{bucket_key(self.now, REPORT_RETRY_MINUTES)}"
-                rep.outcomes.append(run_job(self.sf, "report", key,
-                                            lambda kind=kind, d=d: self.reports.report(kind, d), now=self._now))
+                rep.outcomes.append(self._run("report", key, lambda kind=kind, d=d: self.reports.report(kind, d), ph))
         ran = [o for o in rep.outcomes if o.status not in ("done_before", "running_elsewhere")]
         if rep.errors:
             self.error_ticks += 1

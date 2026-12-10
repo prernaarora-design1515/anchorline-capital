@@ -375,3 +375,36 @@ def test_watchdog_with_real_processes_restarts_a_crash(tmp_path):
     supervise([sys.executable, "-c", code], heartbeat_file=hb, notify=lambda k, s, b: notes.append(s),
               check_every=0.3, max_backoff=0.1, should_stop=stop)
     assert len(marker.read_text()) >= 2 and any("code 3" in s for s in notes)
+
+
+def test_long_job_keeps_heartbeat_fresh_until_its_time_limit(tmp_path):
+    """A slow but working job must not look like a stall to the watchdog; a stuck one still must."""
+    import time as _t
+
+    from anchorline.scheduler.loop import Scheduler
+
+    hb = tmp_path / "hb"
+    beats: list[str] = []
+
+    class S(Scheduler):
+        def _beat(self, ph):
+            beats.append(ph)
+
+    def slow():
+        _t.sleep(0.5)
+        return {}
+
+    sch = S(None, {}, sessions=lambda a, b: [], now=lambda: None, heartbeat_file=hb,
+            keepalive_seconds=0.05, job_max_seconds=10)
+    import anchorline.scheduler.loop as L
+    orig = L.run_job
+    L.run_job = lambda sf, name, key, fn, now: fn()
+    try:
+        sch._run("signals", "k", slow, "session")
+        assert beats.count("session:signals") >= 3  # kept alive while working
+        beats.clear()
+        sch.job_max_seconds = 0.1
+        sch._run("signals", "k", slow, "session")
+        assert beats.count("session:signals") <= 2  # stopped beating once over its limit
+    finally:
+        L.run_job = orig
