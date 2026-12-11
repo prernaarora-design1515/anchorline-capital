@@ -96,3 +96,7 @@ must not change after submitting. Paste the key ID and secret into the form your
 - Entries cannot happen before 14 Dec (executor + risk window). Daily reports go to the squad from 11 Dec.
 - Tagged `v1.0`; Vercel auto-deploys stopped (Ignored Build Step `exit 0`).
 - Keep the PC plugged in, logged in, online and not sleeping, 14-18 Dec 20:00-02:30 IST at least.
+- 11 Dec: worker task switched to run at PC startup without a login (S4U, no stored password; also at
+  logon) via `scripts/windows/install-worker-task-startup.ps1`, run as administrator. On mains power:
+  no sleep, no hibernate, lid close does nothing. Verified: task running in the Services session,
+  dashboard health `ok`, production, not dry run.
