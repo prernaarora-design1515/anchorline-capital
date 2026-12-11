@@ -87,7 +87,10 @@ def release_checks(settings: Any, *, today: date, acct: dict | None = None, posi
                    f"DRY_RUN = {settings.dry_run} (must be false before 14 Dec 09:30 ET)"))
     c.append(Check("kill switch off", not settings.kill_switch, f"KILL_SWITCH = {settings.kill_switch}"))
     rec = [r.lower() for r in settings.report_recipients]
-    c.append(Check("report goes to the squad", rec == [AUTHORISED_SENDER] if grading else bool(rec),
+    own = (getattr(settings, "mail_address", "") or "").strip().lower()
+    extra = [r for r in rec if r.lower() != AUTHORISED_SENDER and r.lower() != own]
+    c.append(Check("report goes to the squad",
+                   (AUTHORISED_SENDER in [r.lower() for r in rec] and not extra) if grading else bool(rec),
                    f"{len(rec)} recipient(s); squad address {'present' if AUTHORISED_SENDER in rec else 'missing'}"))
     c.append(Check("system mailbox set", bool(settings.mail_address), "MAIL_ADDRESS is set (not shown)"))
     c.append(Check("environment is production", settings.environment == "production",

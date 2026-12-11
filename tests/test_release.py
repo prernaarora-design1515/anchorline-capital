@@ -119,3 +119,14 @@ def test_upcoming_phases_follow_the_calendar_in_order():
     assert ph[0][0] == "premarket" and ph[0][1].date() == date(2026, 12, 14)
     assert [p for p, _ in ph[:6]] == ["premarket", "opening_wait", "session", "closing", "after_close", "overnight"]
     assert ph[1][1] == datetime(2026, 12, 14, 14, 30, tzinfo=timezone.utc)  # 09:30 ET = 20:00 IST
+
+
+def test_squad_plus_the_systems_own_mailbox_is_allowed_but_nobody_else():
+    ok = release_checks(settings(report_recipients=["squad_1@pg27.mesaschool.co", "system@example.test"]),
+                        today=date(2026, 12, 13), acct={"equity": 100000.0, "cash": 100000.0},
+                        positions=0, open_orders=0, shorting_enabled=False)
+    assert all(c.ok for c in ok), [c for c in ok if not c.ok]
+    bad = release_checks(settings(report_recipients=["system@example.test"]), today=date(2026, 12, 13),
+                         acct={"equity": 100000.0, "cash": 100000.0}, positions=0, open_orders=0,
+                         shorting_enabled=False)
+    assert not next(c for c in bad if c.name == "report goes to the squad").ok

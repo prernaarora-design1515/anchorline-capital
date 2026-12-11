@@ -21,6 +21,18 @@ ALPACA_DATA_BASE_URL = "https://data.alpaca.markets"
 AUTHORISED_SENDER = "squad_1@pg27.mesaschool.co"
 
 
+def is_authorised_address(addr: str) -> bool:
+    """The squad address, or one of its own plus-tags (squad_1+g13@...). Google Workspace only lets the
+    squad_1 account itself send as its plus-tags; DKIM/SPF are still checked separately (inbox.sender_check).
+    Other squads (squad_2...) and look-alikes (squad_10@, squad_1x@) never match."""
+    addr = (addr or "").strip().lower()
+    local, sep, domain = addr.rpartition("@")
+    want_local, _, want_domain = AUTHORISED_SENDER.rpartition("@")
+    if not sep or domain != want_domain:
+        return False
+    return local == want_local or local.startswith(want_local + "+")
+
+
 class PaperGuardError(RuntimeError):
     """Raised when the configuration could reach anything other than the paper API."""
 

@@ -24,7 +24,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from anchorline.config import AUTHORISED_SENDER
+from anchorline.config import AUTHORISED_SENDER, is_authorised_address
 from anchorline.db.models import EmailIn
 from anchorline.email.resend_client import MailLike, get_received, list_received
 from anchorline.log import get_logger
@@ -38,7 +38,7 @@ BODY_CHARS = 100_000
 def sender_check(msg: dict[str, Any]) -> tuple[bool, str]:
     """The ONLY test for 'this mail may change pilot conditions' (docs/ASSUMPTIONS.md #16).
 
-    All must hold: exactly one From address, equal to the authorised sender; authentication verdicts
+    All must hold: exactly one From address, equal to the authorised sender (or its own +tag); authentication verdicts
     present from a trusted receiving server (Resend's, or Gmail's topmost mx.google.com
     Authentication-Results); dkim == pass with the signing domain equal to the From domain; spf != fail.
     DMARC is recorded, not required: the squad domain publishes p=none (see docs/ASSUMPTIONS.md #16).
@@ -47,7 +47,7 @@ def sender_check(msg: dict[str, Any]) -> tuple[bool, str]:
     addrs = [a.lower().strip() for _, a in getaddresses([str(msg.get("from") or "")]) if a]
     if len(addrs) != 1:
         return False, "from_not_single_address"
-    if addrs[0] != AUTHORISED_SENDER:
+    if not is_authorised_address(addrs[0]):
         return False, "sender_not_authorised"
     auth = msg.get("authentication")
     if not isinstance(auth, dict):
@@ -78,7 +78,7 @@ def _from_address(from_addr: str) -> str:
 
 def keep_in_full(from_addr: str) -> bool:
     """Only mail claiming to be from the authorised sender is stored with subject and text."""
-    return _from_address(from_addr) == AUTHORISED_SENDER
+    return is_authorised_address(_from_address(from_addr))
 
 
 def redacted_sender(from_addr: str) -> str:
