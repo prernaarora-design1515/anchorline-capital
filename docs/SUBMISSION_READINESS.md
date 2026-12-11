@@ -82,3 +82,17 @@ December use so far must be under ~40 of the 100 free hours.
 ## 5. Submission form
 See `docs/RELEASE.md` section C. The system address must be exactly the production `MAIL_ADDRESS` and
 must not change after submitting. Paste the key ID and secret into the form yourself.
+
+## 5. Go-live, 11 Dec 2026 (owner approved switching early)
+
+- Windows logon task "Anchorline Worker" installed and running (watchdog + worker, `var/worker.log`).
+- Email: Gmail SMTP send and IMAP read verified with a probe to the system's own address. The sender
+  check was run read-only on real inbox headers: squad mail (`squad_2+g13@`, `squad_2+g14@`) carries
+  `dkim=pass` aligned to `pg27.mesaschool.co`, `spf=pass`, `dmarc=pass`. Because real squad mail uses
+  plus-tags, `squad_1+tag@` now counts as `squad_1@` (DKIM/SPF unchanged; other squads rejected).
+  A real instruction from `squad_1` itself could not be tested (no access to that mailbox).
+- Test data reset; `.env` set to production (DRY_RUN=false, reports to squad_1@ and the system mailbox,
+  TRADING_START_DATE=2026-12-14). `release-check` 13/13 PASS, `doctor` 7/7 PASS, 0 orders placed.
+- Entries cannot happen before 14 Dec (executor + risk window). Daily reports go to the squad from 11 Dec.
+- Tagged `v1.0`; Vercel auto-deploys stopped (Ignored Build Step `exit 0`).
+- Keep the PC plugged in, logged in, online and not sleeping, 14-18 Dec 20:00-02:30 IST at least.
