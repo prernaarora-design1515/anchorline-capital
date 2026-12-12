@@ -170,3 +170,12 @@ def test_missing_database_setting_says_so_plainly(monkeypatch):
     monkeypatch.setattr(webapp, "get_session_factory", webapp._session_factory)
     r = TestClient(webapp.app).get("/")
     assert r.status_code == 503 and "not configured yet" in r.text
+
+
+@pytest.mark.parametrize("path", PAGES)
+def test_every_page_has_tour_theme_switch_and_submission_footer(client, path):
+    t = client(populated()).get(path).text
+    assert 'id="tour-btn"' in t and 'id="theme-btn"' in t and "data-tour=" in t
+    assert "Assignment submission" in t and "Submitted by" in t and "14 to 18 December 2026" in t
+    assert "github.com/prernaarora-design1515/anchorline-capital" in t
+    assert "<noscript" not in t  # content never depends on JavaScript: reveals are gated on html.js
