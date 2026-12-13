@@ -79,7 +79,7 @@ def populated():
 def test_every_page_opens_without_login_and_is_labelled(client, path):
     r = client(populated()).get(path)
     assert r.status_code == 200
-    assert "Not investment advice" in r.text and "Last updated" in r.text and "IST" in r.text
+    assert "Not investment advice" in r.text and "Account snapshot" in r.text and "IST" in r.text
 
 
 @pytest.mark.parametrize("path", PAGES)
@@ -136,9 +136,33 @@ def test_summary_is_one_screen_with_health(client):
 def test_unhealthy_when_worker_heartbeat_is_old(client):
     sf = populated()
     with sf() as s:
-        s.get(Heartbeat, "worker").last_beat_at = NOW - timedelta(hours=1)
+        s.get(Heartbeat, "worker").last_beat_at = NOW - timedelta(hours=2)
         s.commit()
     assert "Worker offline" in client(sf).get("/summary").text
+
+
+def test_staleness_alert_when_no_tick_for_15_minutes_during_market_hours(client):
+    sf = populated()
+    with sf() as s:
+        hb = s.get(Heartbeat, "worker")
+        hb.last_beat_at = NOW - timedelta(minutes=16)
+        hb.details = {**(hb.details or {}), "sessions": [[(NOW - timedelta(hours=1)).isoformat(),
+                                                          (NOW + timedelta(hours=5)).isoformat()]]}
+        s.commit()
+    t = client(sf).get("/summary").text
+    assert "No worker tick for 16 min during US market hours" in t and "Worker offline" in t
+
+
+def test_no_staleness_alert_outside_market_hours(client):
+    sf = populated()
+    with sf() as s:
+        hb = s.get(Heartbeat, "worker")
+        hb.last_beat_at = NOW - timedelta(minutes=40)
+        hb.details = {**(hb.details or {}), "sessions": [[(NOW + timedelta(hours=3)).isoformat(),
+                                                          (NOW + timedelta(hours=9)).isoformat()]]}
+        s.commit()
+    t = client(sf).get("/summary").text
+    assert "during US market hours" not in t and "Healthy" in t
 
 
 def test_database_down_gives_a_friendly_page_without_details(monkeypatch):
@@ -176,6 +200,22 @@ def test_missing_database_setting_says_so_plainly(monkeypatch):
 def test_every_page_has_tour_theme_switch_and_submission_footer(client, path):
     t = client(populated()).get(path).text
     assert 'id="tour-btn"' in t and 'id="theme-btn"' in t and "data-tour=" in t
-    assert "Assignment submission" in t and "Submitted by" in t and "14 to 18 December 2026" in t
+    assert "Assignment submission" in t and "Ready for assessment" in t and "14 to 18 December 2026" in t
+    assert "Submitted for assessment" not in t
     assert "github.com/prernaarora-design1515/anchorline-capital" in t
     assert "<noscript" not in t  # content never depends on JavaScript: reveals are gated on html.js
+
+
+def test_submitted_badge_only_after_the_owner_marks_it(client, monkeypatch):
+    sf = populated()
+    assert "Ready for assessment" in client(sf).get("/").text
+    with sf() as s:
+        s.add(Heartbeat(component="submission", last_beat_at=NOW, details={"submitted_on": "2026-12-15"}))
+        s.commit()
+    t = client(sf).get("/").text
+    assert "Submitted for assessment" in t and "15 December 2026" in t and "Ready for assessment" not in t
+
+
+def test_banner_shows_real_snapshot_time_and_last_tick(client):
+    t = client(populated()).get("/summary").text
+    assert "Account snapshot" in t and "Worker last ran" in t

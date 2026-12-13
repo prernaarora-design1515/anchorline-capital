@@ -46,9 +46,25 @@ def test_worker_beat_shows_on_health(monkeypatch):
 def test_stale_heartbeat(monkeypatch):
     sf = _sf()
     with sf() as s:
-        s.add(Heartbeat(component="worker", last_beat_at=utcnow() - timedelta(minutes=30), details={}))
+        s.add(Heartbeat(component="worker", last_beat_at=utcnow() - timedelta(minutes=90), details={}))
         s.commit()
     assert _client(sf, monkeypatch).get("/health").json()["status"] == "worker_stale"
+
+
+def test_stale_during_market_hours_and_age_never_negative(monkeypatch):
+    now = utcnow()
+    sf = _sf()
+    with sf() as s:
+        s.add(Heartbeat(component="worker", last_beat_at=now - timedelta(minutes=20),
+                        details={"sessions": [[(now - timedelta(hours=1)).isoformat(), (now + timedelta(hours=2)).isoformat()]]}))
+        s.commit()
+    body = _client(sf, monkeypatch).get("/health").json()
+    assert body["status"] == "stale_during_market_hours" and body["market_open"] is True
+    with sf() as s:
+        s.get(Heartbeat, "worker").last_beat_at = now + timedelta(seconds=30)  # worker clock slightly ahead
+        s.commit()
+    body = _client(sf, monkeypatch).get("/health").json()
+    assert body["worker_heartbeat_age_seconds"] == 0 and body["last_tick_age_seconds"] == 0
 
 
 def test_health_db_down_hides_details(monkeypatch):

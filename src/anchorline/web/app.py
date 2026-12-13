@@ -6,7 +6,7 @@ the read-only database URL.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import lru_cache
 
 from fastapi import FastAPI
@@ -36,25 +36,30 @@ def get_session_factory():
 
 
 def _health_payload() -> tuple[dict, int]:
+    from anchorline.web.data import liveness
+
     now = utcnow()
     try:
         with get_session_factory()() as s:
-            hb = s.execute(select(Heartbeat).where(Heartbeat.component == "worker")).scalar_one_or_none()
+            lv = liveness(s, now)
     except Exception as e:  # noqa: BLE001 - never leak connection details
         return {"status": "db_unreachable", "error": type(e).__name__, "checked_at": fmt_triple(now)}, 503
-    if hb is None:
+    if lv["heartbeat_at"] is None:
         return {"status": "no_heartbeat", "worker_last_heartbeat": None, "checked_at": fmt_triple(now)}, 200
-    last = ensure_utc(hb.last_beat_at)
-    age = (now - last).total_seconds()
-    details = hb.details or {}
+    d = lv["details"]
+    status = "ok" if lv["worker_ok"] else ("stale_during_market_hours" if lv["stale_alert"] else "worker_stale")
     return (
         {
-            "status": "ok" if age <= STALE_AFTER.total_seconds() else "worker_stale",
-            "worker_last_heartbeat": fmt_triple(last),
-            "worker_heartbeat_age_seconds": int(age),
-            "worker_environment": details.get("environment"),
-            "worker_dry_run": details.get("dry_run"),
-            "worker_version": details.get("version"),
+            "status": status,
+            "worker_last_heartbeat": fmt_triple(ensure_utc(datetime.fromisoformat(lv["heartbeat_at"]))),
+            "worker_heartbeat_age_seconds": lv["heartbeat_age_s"],
+            "last_tick": fmt_triple(ensure_utc(datetime.fromisoformat(lv["last_tick_at"]))) if lv["last_tick_at"] else None,
+            "last_tick_age_seconds": lv["last_tick_age_s"],
+            "last_tick_runner": lv["last_tick_runner"],
+            "market_open": lv["market_open"],
+            "worker_environment": d.get("environment"),
+            "worker_dry_run": d.get("dry_run"),
+            "worker_version": d.get("version"),
             "checked_at": fmt_triple(now),
         },
         200,
@@ -124,7 +129,6 @@ def _page(name: str, build) -> HTMLResponse:
         html = ENV.get_template("base").render(title="Unavailable", updated=now).replace(
             "</main>", f"<p>{msg}</p></main>")
         return HTMLResponse(html, status_code=503, headers={"Cache-Control": "no-store"})
-    ctx.setdefault("updated", now)
     return HTMLResponse(ENV.get_template(name).render(**ctx),
                         headers={"Cache-Control": "public, max-age=0, s-maxage=30, stale-while-revalidate=60"})
 
@@ -137,7 +141,8 @@ def _common(s) -> dict:
     acct = data.account(s, start)
     opn = data.open_positions(s, acct) if acct.get("available") else data.open_positions(s, {})
     return {"acct": acct, "open": opn, "n_open": len(opn), "n_done": data.completed_count(s),
-            "health": data.health(s), "updated": acct.get("as_of") or utcnow(), "start": start, "cfg": cfg}
+            "health": data.health(s), "updated": acct.get("as_of"), "start": start, "cfg": cfg,
+            "submission": data.submission(s, cfg)}
 
 
 @app.get("/", response_class=HTMLResponse)

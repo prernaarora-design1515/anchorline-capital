@@ -176,6 +176,19 @@ def render(f: dict, summary: str, summary_source: str) -> str:
     if want("cost"):
         L += C
 
+    u = f.get("uptime")
+    if u is not None:
+        L += ["", RULE, "WORKER UPTIME",
+              f"  {u['ticks']} tick(s) since last report ({', '.join(f'{k} {v}' for k, v in u['runners'].items()) or 'none'})"]
+        if not u["market_hours_checked"]:
+            L.append("  Market-hours check unavailable (no calendar); see the dashboard.")
+        elif u["gaps"]:
+            for g in u["gaps"]:
+                L.append(f"  STALE: no tick for {g['minutes']} min during US market hours, {when(g['from'])} to {when(g['to'])}"
+                         + (" (still stale)" if g.get("ongoing") else ""))
+        else:
+            L.append(f"  No gap over {u['threshold_min']} min while the US market was open.")
+
     L += ["", RULE, f"PROBLEMS ({len(f['problems'])})"]
     for x in f["problems"]:
         L.append(f"  - {x['what']}: {x['detail']}")

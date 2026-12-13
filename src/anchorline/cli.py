@@ -367,6 +367,30 @@ def worker(interval: float = typer.Option(20.0, help="Seconds between loop check
     run_worker(s, interval_seconds=interval, standby=standby)
 
 
+@cli.command("mark-submitted")
+def mark_submitted(on: str = typer.Argument(..., help="Date you submitted the form, YYYY-MM-DD (IST)."),
+                   undo: bool = typer.Option(False, help="Go back to 'Ready for assessment'.")) -> None:
+    """Switch the dashboard footer to 'Submitted for assessment' (stored in the database; no redeploy)."""
+    from datetime import date
+
+    from anchorline.db.models import Heartbeat
+    from anchorline.timeutil import utcnow
+
+    date.fromisoformat(on)  # validate
+    s = _settings("ingest")
+    with _session_factory(s)() as db:
+        row = db.get(Heartbeat, "submission")
+        if undo:
+            if row is not None:
+                db.delete(row)
+        elif row is None:
+            db.add(Heartbeat(component="submission", last_beat_at=utcnow(), details={"submitted_on": on}))
+        else:
+            row.last_beat_at, row.details = utcnow(), {"submitted_on": on}
+        db.commit()
+    typer.echo("Footer now shows: " + ("Ready for assessment" if undo else f"Submitted for assessment ({on})"))
+
+
 @cli.command()
 def tick(runner: str = typer.Option("manual", help="Who started this tick, e.g. github-actions or pc.")) -> None:
     """Run ONE tick and exit: all due work (ingest, inbox, exits/execute, snapshot, decisions, after-close,

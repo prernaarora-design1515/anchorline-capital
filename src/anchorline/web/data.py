@@ -19,7 +19,10 @@ from anchorline.db.models import (Decision, EmailIn, EmailOut, Heartbeat, JobRun
 from anchorline.timeutil import ensure_utc, utcnow
 
 ET_TZ = "America/New_York"
-HEARTBEAT_STALE = timedelta(minutes=5)
+HEARTBEAT_STALE = timedelta(minutes=5)  # legacy name; liveness() below decides
+# The worker runs as ticks (GitHub Actions every 5 min in US hours, every 30 min overnight; the PC as standby).
+STALE_IN_MARKET = timedelta(minutes=15)   # staleness alert: no tick for 15 min while the US market is open
+STALE_OFF_HOURS = timedelta(minutes=60)  # overnight ticks are every 30 min
 ACTIVE = ("pending_entry", "open", "exiting", "trimming")
 
 
@@ -201,10 +204,47 @@ def _error_kind(err: str | None) -> str:
     return kind if kind.replace("_", "").replace(".", "").isalnum() else "error"
 
 
-def health(s: Session, now: datetime | None = None) -> dict[str, Any]:
+def market_open(details: dict | None, now: datetime) -> bool | None:
+    """Is the US market open now? From the sessions the worker copied out of Alpaca's calendar.
+    None when unknown (no heartbeat yet)."""
+    sess = (details or {}).get("sessions") or []
+    if not sess:
+        return None
+    for o, c in sess:
+        if ensure_utc(datetime.fromisoformat(o)) <= now < ensure_utc(datetime.fromisoformat(c)):
+            return True
+    return False
+
+
+def liveness(s: Session, now: datetime | None = None) -> dict[str, Any]:
+    """Heartbeat age (clamped at zero: the worker's and the reader's clocks can differ by seconds), the
+    latest tick, whether the market is open, and the staleness alert."""
+    from anchorline.db.models import Tick
+
     now = now or utcnow()
     hb = s.get(Heartbeat, "worker")
-    age = (now - ensure_utc(hb.last_beat_at)).total_seconds() if hb else None
+    details = (hb.details or {}) if hb else {}
+    age = max(0.0, (now - ensure_utc(hb.last_beat_at)).total_seconds()) if hb else None
+    try:
+        t = s.scalars(select(Tick).where(Tick.standby.is_(False)).order_by(desc(Tick.started_at)).limit(1)).first()
+    except Exception:  # noqa: BLE001 - table not there yet on an old database
+        t = None
+    tick_at = ensure_utc(t.started_at) if t else (ensure_utc(hb.last_beat_at) if hb else None)
+    tick_age = max(0.0, (now - tick_at).total_seconds()) if tick_at else None
+    mkt = market_open(details, now)
+    limit = STALE_IN_MARKET if mkt else STALE_OFF_HOURS
+    ok = tick_age is not None and tick_age <= limit.total_seconds()
+    return {"heartbeat_age_s": None if age is None else int(age), "heartbeat_at": _iso(hb.last_beat_at) if hb else None,
+            "last_tick_at": _iso(tick_at), "last_tick_age_s": None if tick_age is None else int(tick_age),
+            "last_tick_runner": (t.runner if t else details.get("runner")), "market_open": mkt, "worker_ok": ok,
+            "stale_alert": bool(mkt) and not ok,
+            "stale_minutes": None if tick_age is None else int(tick_age // 60), "details": details}
+
+
+def health(s: Session, now: datetime | None = None) -> dict[str, Any]:
+    now = now or utcnow()
+    lv = liveness(s, now)
+    hb_details = lv["details"]
     since = now - timedelta(hours=24)
     jobs = s.execute(select(JobRun.job_name, JobRun.status, func.count()).where(JobRun.started_at >= since)
                      .group_by(JobRun.job_name, JobRun.status)).all()
@@ -214,11 +254,12 @@ def health(s: Session, now: datetime | None = None) -> dict[str, Any]:
     last_err = s.scalars(select(JobRun).where(JobRun.status == "error").order_by(desc(JobRun.started_at)).limit(5)).all()
     srcs = s.scalars(select(Source).where(Source.enabled.is_(True))).all()
     failing = [x.name for x in srcs if x.last_error_at and (not x.last_ok_at or x.last_error_at > x.last_ok_at)]
-    worker_ok = age is not None and age <= HEARTBEAT_STALE.total_seconds()
+    worker_ok = lv["worker_ok"]
     errors_24h = sum(v.get("error", 0) for v in per.values())
-    return {"worker_ok": worker_ok, "heartbeat_age_s": None if age is None else int(age),
-            "heartbeat_at": _iso(hb.last_beat_at) if hb else None, "phase": (hb.details or {}).get("phase") if hb else None,
-            "dry_run": (hb.details or {}).get("dry_run") if hb else None, "jobs_24h": dict(per),
+    return {"worker_ok": worker_ok, "heartbeat_age_s": lv["heartbeat_age_s"], "heartbeat_at": lv["heartbeat_at"],
+            "last_tick_at": lv["last_tick_at"], "last_tick_runner": lv["last_tick_runner"],
+            "market_open": lv["market_open"], "stale_alert": lv["stale_alert"], "stale_minutes": lv["stale_minutes"],
+            "phase": hb_details.get("phase"), "dry_run": hb_details.get("dry_run"), "jobs_24h": dict(per),
             "errors_24h": errors_24h, "recent_errors": [{"job": j.job_name, "at": _iso(j.started_at),
                                                         "error": _error_kind(j.error)} for j in last_err],
             "failing_sources": failing,
@@ -251,3 +292,19 @@ def recent_activity(s: Session, limit: int = 10) -> list[dict[str, Any]]:
             ev.append({"at": _iso(t.exited_at), "what": f"Sold {t.ticker}",
                        "why": None if r is None else f"{'gain' if r >= 0 else 'loss'} of {abs(r):.1%}"})
     return sorted(ev, key=lambda x: x["at"] or "", reverse=True)[:limit]
+
+
+def submission(s: Session, cfg=None) -> dict[str, Any]:
+    """Footer badge. 'Ready for assessment' until the owner marks the form as submitted, either with the
+    SUBMITTED_ON setting on the dashboard or with `anchorline mark-submitted` (stored in the database)."""
+    from datetime import date
+
+    on = getattr(cfg, "submitted_on", None) if cfg else None
+    if not on:
+        row = s.get(Heartbeat, "submission")
+        on = ((row.details or {}).get("submitted_on") if row else None)
+    try:
+        d = date.fromisoformat(str(on)) if on else None
+    except ValueError:
+        d = None
+    return {"submitted": d is not None, "on": f"{d.day} {d:%B %Y}" if d else None}

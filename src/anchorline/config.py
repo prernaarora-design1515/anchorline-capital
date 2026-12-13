@@ -77,6 +77,8 @@ class WebSettings(BaseSettings):
     family_share_numerator: int = Field(1, ge=1)
     family_share_denominator: int = Field(14, ge=1)
     pilot_starting_equity: float = Field(100_000.0, gt=0)
+    # Footer badge: empty until the form is submitted; then e.g. SUBMITTED_ON=2026-12-15 (or `anchorline mark-submitted`).
+    submitted_on: str | None = None
 
     @property
     def sqlalchemy_url(self) -> str:

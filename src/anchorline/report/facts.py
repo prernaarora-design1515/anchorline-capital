@@ -8,7 +8,7 @@ Money is rounded to cents only when rendered; here values are kept as floats fro
 from __future__ import annotations
 
 from collections import Counter
-from datetime import date, datetime
+from datetime import timedelta, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -221,6 +221,36 @@ def collect(s: Session, *, kind: str, report_date: date, window_start: datetime,
         return {"calls": int(n), "tokens": int(tok), "paid_tier_equivalent_usd": float(cost)}
     f["cost"] = {"window": usage(ws), "total": usage(None), "actual_spend_usd": 0.0,
                  "note": "Gemini free tier, no billing: actual spend is $0; the equivalent is what paid tier would cost."}
+
+    # ---------------------------------------------------------------- worker uptime (staleness alert)
+    f["uptime"] = None
+    try:
+        from anchorline.db.models import Tick
+        from anchorline.scheduler.uptime import STALE_IN_MARKET, market_gaps
+
+        rows = s.execute(select(Tick.started_at, Tick.runner).where(Tick.standby.is_(False),
+                                                                    Tick.started_at >= ws - timedelta(hours=6),
+                                                                    Tick.started_at < we)).all()
+        times = [ensure_utc(t) for t, _ in rows]
+        runners: dict[str, int] = {}
+        for t, r in rows:
+            if ensure_utc(t) >= ws:
+                runners[r] = runners.get(r, 0) + 1
+        sessions = []
+        if broker is not None:
+            try:
+                sessions = [(x.open, x.close) for x in broker.sessions(ws.date() - timedelta(days=1), we.date())]
+            except Exception:  # noqa: BLE001 - no calendar: report ticks without the market-hours check
+                sessions = []
+        gaps = market_gaps(times, sessions, ws, we) if sessions else []
+        f["uptime"] = {"ticks": sum(runners.values()), "runners": runners, "gaps": gaps,
+                       "market_hours_checked": bool(sessions), "threshold_min": int(STALE_IN_MARKET.total_seconds() // 60)}
+        for g in gaps:
+            f["problems"].append({"what": "worker stale during market hours",
+                                  "detail": f"no tick for {g['minutes']} min from {g['from'][:16]}Z to {g['to'][:16]}Z"
+                                            "; protective stops stayed at the broker"})
+    except Exception as e:  # noqa: BLE001 - the report must still go out
+        f["problems"].append({"what": "uptime check", "detail": type(e).__name__})
 
     # ---------------------------------------------------------------- failures
     bad_jobs = s.scalars(select(JobRun).where(JobRun.started_at >= ws, JobRun.started_at < we,

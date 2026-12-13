@@ -29,8 +29,10 @@ BASE = """<!doctype html><html lang="en" data-theme="dark"><head><meta charset="
 </button></div>
 </header>
 <main id="main">
-<p class="banner" data-tour="Everything here is simulated money on an Alpaca paper account, read live from the pilot's database. This line shows when the data was last updated."><span class="dot" aria-hidden="true"></span><span>Paper-trading learning exercise with simulated money. Not investment advice.
-Last updated {{ updated|when }}.</span></p>
+<p class="banner" data-tour="Everything here is simulated money on an Alpaca paper account, read live from the pilot's database. This line shows when the account was last read from Alpaca and when the worker last ran."><span class="dot" aria-hidden="true"></span><span>Paper-trading learning exercise with simulated money. Not investment advice.
+{% if updated %}Account snapshot {{ updated|when }}.{% endif %}{% if health and health.last_tick_at %} Worker last ran {{ health.last_tick_at|when_short }}.{% endif %}</span></p>
+{% if health and health.stale_alert %}<p class="alert" role="alert"><strong>No worker tick for {{ health.stale_minutes }} min during US market hours.</strong>
+Numbers below may be out of date. Open positions keep their protective stop orders at the broker.</p>{% endif %}
 {% block body %}{% endblock %}
 </main>
 <footer class="foot"><div class="in">
@@ -39,11 +41,13 @@ Last updated {{ updated|when }}.</span></p>
 <h3>Anchorline Capital: a news-driven <span class="g">paper-trading</span> pilot</h3>
 <p class="mut">An unattended system that reads public US market news and filings, trades a simulated $100,000 account,
 emails a daily report and explains every trade.</p>
-<span class="stamp">&#10003; Submitted for assessment</span></div>
+{% if submission and submission.submitted %}<span class="stamp">&#10003; Submitted for assessment</span>{% else %}<span class="stamp ready">Ready for assessment</span>{% endif %}</div>
 <dl class="facts">
-<div><dt>Submitted by</dt><dd>""" + SUBMITTED_BY + """</dd></div>
-<div><dt>Submitted on</dt><dd>13 December 2026 (IST)</dd></div>
-<div><dt>Assessment window</dt><dd>14 to 18 December 2026<br><span class="mut">US market hours, 20:00 to 02:30 IST</span></dd></div>
+{% if submission and submission.submitted %}<div><dt>Submitted by</dt><dd>""" + SUBMITTED_BY + """</dd></div>
+<div><dt>Submitted on</dt><dd>{{ submission.on }} (IST)</dd></div>
+{% else %}<div><dt>Prepared by</dt><dd>""" + SUBMITTED_BY + """</dd></div>
+<div><dt>Submission</dt><dd>Due 16 December 2026 (IST)</dd></div>
+{% endif %}<div><dt>Assessment window</dt><dd>14 to 18 December 2026<br><span class="mut">US market hours, 20:00 to 02:30 IST</span></dd></div>
 <div><dt>Account</dt><dd>Alpaca paper trading, $100,000 simulated</dd></div>
 <div><dt>Source code</dt><dd><a href=\"""" + REPO_URL + """\" rel="noopener noreferrer" target="_blank">GitHub repository &#8599;</a></dd></div>
 <div><dt>Live dashboard</dt><dd>This site, read-only, no login</dd></div>

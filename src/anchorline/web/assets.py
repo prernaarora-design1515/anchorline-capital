@@ -67,6 +67,9 @@ main{width:100%;max-width:74rem;margin:0 auto;padding:clamp(1.2rem,3vw,2.2rem) c
 border:1px solid var(--line);border-radius:14px;padding:.5rem .95rem;width:fit-content;max-width:100%;background:var(--card)}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--up);flex:none;box-shadow:0 0 0 0 var(--up);animation:beat 2.4s ease-in-out infinite}
 @keyframes beat{50%{box-shadow:0 0 0 5px transparent;opacity:.55}}
+.alert{margin:-.4rem 0 1.4rem;padding:.75rem 1rem;border-radius:14px;border:1px solid var(--dn);
+background:color-mix(in srgb,var(--dn) 12%,transparent);color:var(--ink);font-size:.92rem;line-height:1.5}
+.stamp.ready{border-style:dashed}
 .eyebrow{font:500 .72rem/1 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--teal);margin:2rem 0 .7rem}
 h1{font-size:clamp(2rem,4.6vw,3.5rem);line-height:1.05;letter-spacing:-.03em;font-weight:560;margin:0 0 .9rem;max-width:20ch}
 .lead{color:var(--dim);font-size:1.05rem;max-width:60ch;margin:0 0 1.8rem}
