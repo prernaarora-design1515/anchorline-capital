@@ -1,5 +1,14 @@
 # Progress
 
+## Hardening and evaluator readiness - 2026-12-13 (in progress)
+
+Submission deadline moved to **16 Dec 2026** (pilot window unchanged: 14-18 Dec, US open Mon 14 Dec
+20:00 IST). Hard rule: free tiers only (Neon free, Vercel Hobby, Gemini free tier, GitHub Actions).
+
+| Step | Status |
+|---|---|
+| Docs: new deadline, no paid hosting | done |
+
 ## Final audit - 2026-12-10
 
 Independent review of the whole codebase plus fixes: see `docs/SUBMISSION_READINESS.md` (section 2).
@@ -302,7 +311,7 @@ Tests: **179 passed**. No orders, no Gemini calls, no emails sent.
 | Neon connection + read-only role | Waiting on connection string |
 | Alpaca paper keys | Waiting |
 | Gemini key; Resend key + verified domain | Waiting (domain decision open) |
-| Worker deployed | Waiting on host choice (Railway Hobby recommended) |
+| Worker deployed | Superseded: ticks on GitHub Actions + PC standby (13 Dec); no paid host |
 | Vercel `/health` showing worker heartbeat | Waiting on the above |
 | Full `doctor` locally and on host | Waiting on the above |
 | Q1 (18 Dec 12:00 ET entry cutoff), Q2 (auto-close unexplained positions) | Waiting on confirmation |
@@ -333,7 +342,7 @@ Tests: **179 passed**. No orders, no Gemini calls, no emails sent.
 - EDGAR fair-access rules (10 req/s, User-Agent with contact email) and the Atom feed URL.
 - Anthropic models `claude-haiku-5-5` ($0.10/$0.50 per MTok for prompts up to 100K tokens) and `claude-sonnet-5-5` ($2/$10).
 - Vercel zero-config FastAPI.
-- Railway: SMTP on Pro only; restart policy Always on paid plans; config-as-code deprecated, so we use dashboard settings.
+- (Historical, superseded 13 Dec: paid hosts such as Railway are ruled out by the ₹0 rule.)
 - Neon: pooler is transaction mode (no session advisory locks); read-only role via SQL.
 - Gmail IMAP 993 / SMTP 587.
 
@@ -342,6 +351,6 @@ Tests: **179 passed**. No orders, no Gemini calls, no emails sent.
 - The exact Gmail `Authentication-Results` format. Needed in M6.
 
 **Open (waiting on user)**
-- Credentials: Alpaca dev paper keys, Anthropic key, system Gmail + app password, Neon project, Railway Pro, Vercel project, GitHub repo.
-- Confirm the defaults in docs/ASSUMPTIONS.md: Q1 18 Dec cutoff 12:00 ET; Q2 auto-close unexplained positions; Q3 Neon + Railway Pro.
+- Credentials: Alpaca dev paper keys, Anthropic key, system Gmail + app password, Neon project, Vercel project, GitHub repo.
+- Confirm the defaults in docs/ASSUMPTIONS.md: Q1 18 Dec cutoff 12:00 ET; Q2 auto-close unexplained positions; Q3 Neon (worker host superseded: GitHub Actions ticks, ₹0).
 - "Done when" not yet met: doctor on local + worker host, public Vercel /health showing the heartbeat, history secret scan before first push.

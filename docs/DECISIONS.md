@@ -84,3 +84,14 @@ when older than 15 minutes; 200 data calls/min (docs.alpaca.markets/docs/about-m
 news on the free plan is not stated in current docs (verify with keys). Eligibility now tries `sip`, then
 `delayed_sip`, and never uses IEX volume for the liquidity filter.
 
+
+## 2026-12-13: worker runs as ticks on GitHub Actions (free), PC as hot standby
+
+- Why: the always-on PC slept (Windows Kernel-Power sleep events 12 Dec 03:37-11:22 IST and
+  13 Dec 07:06-18:44 IST), leaving the worker stale for up to 25 hours. A laptop is not a reliable host.
+- Now: `anchorline tick` runs every due job once and exits. GitHub Actions runs it on a 5-minute schedule
+  (free for public repositories). The PC may tick too, through the same database lease.
+- Paid hosts are ruled out by a hard ₹0 rule. The Railway / Fly.io / Render notes above are historical
+  only and superseded: no paid plan is to be suggested or enabled.
+- Known limitation: GitHub disables scheduled workflows after 60 days without repository activity, and
+  scheduled runs can be delayed under load. Measured on 13 Dec (see PROGRESS.md).

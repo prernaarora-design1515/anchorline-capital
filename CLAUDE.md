@@ -4,7 +4,8 @@
 An unattended system that reads public US market news and filings, trades an Alpaca PAPER account
 ($100,000), emails a daily report, obeys condition changes sent by email, learns which sources to
 trust, and serves a live dashboard. It is graded on what it actually does from 14 to 18 December 2026.
-Submission deadline: 13 December 2026, end of day IST.
+Submission deadline: 16 December 2026, end of day IST (moved from 13 Dec on 2026-12-13). The pilot
+window is unchanged: 14-18 December 2026, US open Mon 14 Dec at 20:00 IST. Everything runs before then.
 Submission form fields: name, email, the address the system sends from and reads, paper API key ID,
 paper API secret, Vercel dashboard link, GitHub repo link. The system's email address is coded into
 the grading tool, so it must not change after submission.
@@ -39,15 +40,18 @@ worse than no trade.
 
 ## Default stack (change only with a stated reason)
 - Python 3.12, FastAPI, server-rendered dashboard (Jinja + a light chart library), Postgres, SQLAlchemy.
-- Budget is ₹0 (college assignment): free tiers only, no paid plans, domains or billing.
-  (2026-12-09; see docs/DECISIONS.md.)
+- Budget is ₹0 (college assignment): free tiers only, no paid plans, domains or billing. HARD RULE:
+  never suggest or enable a paid tier (no Railway/Render/Fly paid plans, no Gemini billing). Allowed: Neon
+  free, Vercel Hobby, Gemini free tier, GitHub Actions on the public repo. (2026-12-09, 2026-12-13.)
 - alpaca-py. Google Gemini API (google-genai SDK, FREE tier, project without billing): a cheap model
   for triage, a stronger one for decisions, each with a free fallback model. Model IDs and token prices live in config; check current values in the official
   docs before writing them. (Changed from Anthropic on 2026-12-09; see docs/DECISIONS.md.)
 - Two deployments from one repo, sharing one hosted Postgres:
   - Dashboard (FastAPI web app) on VERCEL. The submission form requires a Vercel link.
-  - Worker (scheduler, trading, email) on an always-on machine that never sleeps. Not serverless.
-    With a ₹0 budget this is the student's own PC (free cloud always-on hosts need a card or sleep).
+  - Worker (ingest, decide, trade, exits, reconcile, snapshot, report, inbox) runs as idempotent TICKS:
+    one tick does all due work and exits. Primary runner: a GitHub Actions schedule (every 5 min, free on
+    the public repo). Hot standby: the student's PC. A database lease lets only one tick run at a time,
+    so two runners can never trade at once. Protective stops live at the broker. (2026-12-13.)
 - The dashboard only reads the database, with a read-only database user. It holds no broker, LLM or
   mailbox secrets.
 - Email: a dedicated Gmail account (MAIL_TRANSPORT=gmail): SMTP to send, IMAP to read, app password.
