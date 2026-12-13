@@ -25,9 +25,11 @@ CADENCE: dict[str, dict[str, int]] = {
     "ingest": {"premarket": 10, "opening_wait": 5, "session": 5, "closing": 10, "after_close": 30, "overnight": 60},
     "signals": {"premarket": 30, "session": 5},
     "execute": {"opening_wait": 1, "session": 1, "closing": 1, "after_close": 30},
+    # Account snapshot for the dashboard: every 5 min while the market is open, hourly otherwise.
+    "snapshot": {"premarket": 60, "opening_wait": 5, "session": 5, "closing": 5, "after_close": 30, "overnight": 60},
     "inbox": {"premarket": 5, "opening_wait": 5, "session": 5, "closing": 5, "after_close": 5, "overnight": 15},
 }
-ORDER = ["ingest", "inbox", "execute", "signals"]  # exits before new decisions; decisions feed the next execute
+ORDER = ["ingest", "inbox", "execute", "snapshot", "signals"]  # exits before new decisions; decisions feed the next execute
 
 
 def phase(now: datetime, today: SessionDay | None) -> str:
@@ -63,7 +65,7 @@ def due_reports(now: datetime, cal: list[SessionDay], *, final_day, report_time:
     """Which reports should exist by now: (kind, US date).
 
     daily:  each trading day from `report_time` ET (08:30 ET = 19:00 IST in December, before the open)
-            until that day's close, so a worker that starts late still sends it (late rather than never).
+            until the end of that US day, so missed ticks catch it up (late rather than never).
     wrapup: once, from 20 minutes after the final day's close, for up to 3 days.
     """
     from anchorline.execution.broker import session_for
@@ -71,7 +73,7 @@ def due_reports(now: datetime, cal: list[SessionDay], *, final_day, report_time:
     et = now.astimezone(ET)
     out: list[tuple[str, object]] = []
     today = session_for(cal, et.date())
-    if today is not None and et.time() >= report_time and now < today.close:
+    if today is not None and et.time() >= report_time:
         out.append(("daily", today.date))
     final = session_for(cal, final_day)
     if final is not None and final.close + WRAPUP_DELAY <= now <= final.close + WRAPUP_WINDOW:

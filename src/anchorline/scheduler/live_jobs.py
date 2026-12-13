@@ -79,6 +79,27 @@ class LiveJobs:
             raise RuntimeError("; ".join(e for e in rep.events if e.startswith("cycle error"))[:800])
         return {"dry_run": self.s.dry_run, "counts": dict(rep.counts), "events": rep.events[:40]}
 
+    def snapshot(self) -> dict:
+        """Account snapshot for the dashboard (equity, cash, positions, SPY), straight from Alpaca."""
+        from anchorline.signals.market import AlpacaMarketData
+
+        acct, positions = self._reset_on_error(lambda: (self.broker.account(), self.broker.positions()))
+        spy = None
+        try:  # benchmark for the equity chart; best effort
+            q = AlpacaMarketData(self.s, self.fetcher).quote("SPY")
+            if q.bid and q.ask:
+                spy = Decimal(str(round((q.bid + q.ask) / 2, 4)))
+        except Exception:  # noqa: BLE001
+            spy = None
+        with self.sf() as s:
+            s.add(PortfolioSnapshot(taken_at=utcnow(), kind="intraday", equity=Decimal(str(acct.equity)),
+                                    cash=Decimal(str(acct.cash)),
+                                    long_market_value=Decimal(str(sum(p.market_value for p in positions.values()))),
+                                    spy_price=spy,
+                                    positions={k: {"qty": str(v.qty), "mv": v.market_value} for k, v in positions.items()}))
+            s.commit()
+        return {"equity": acct.equity, "cash": acct.cash, "positions": len(positions)}
+
     def inbox(self) -> dict:
         from anchorline.email.inbox import sync_inbox
 

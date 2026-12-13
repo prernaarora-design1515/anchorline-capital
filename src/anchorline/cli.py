@@ -196,7 +196,7 @@ def supervise(
         notify_operator(sf, s, key=key, subject=subject, body=body)
 
     hb = Path("var") / "worker.heartbeat"
-    raise typer.Exit(run_supervise([sys.executable, "-m", "anchorline.cli", "worker"], heartbeat_file=hb,
+    raise typer.Exit(run_supervise([sys.executable, "-m", "anchorline.cli", "worker", "--standby"], heartbeat_file=hb,
                                    notify=notify, stall_after=stall_after))
 
 
@@ -354,14 +354,29 @@ def migrate() -> None:
 
 
 @cli.command()
-def worker(interval: float = typer.Option(20.0, help="Seconds between scheduler ticks.")) -> None:
-    """Run the always-on worker: scheduler ticks (ingest, signals, execute, inbox, after-close) on the PAPER account."""
+def worker(interval: float = typer.Option(20.0, help="Seconds between loop checks."),
+           standby: bool = typer.Option(False, "--standby/--primary",
+                                        help="Standby: tick only when no runner has ticked recently.")) -> None:
+    """Run the long-lived worker loop on the PAPER account (the PC). With --standby it is a hot standby
+    for the GitHub Actions ticks: it ticks only when they have gone quiet, through the same lease."""
     from anchorline.log import configure_logging
     from anchorline.scheduler.worker import run_worker
 
     s = _settings()
     configure_logging(s.log_level)
-    run_worker(s, interval_seconds=interval)
+    run_worker(s, interval_seconds=interval, standby=standby)
+
+
+@cli.command()
+def tick(runner: str = typer.Option("manual", help="Who started this tick, e.g. github-actions or pc.")) -> None:
+    """Run ONE tick and exit: all due work (ingest, inbox, exits/execute, snapshot, decisions, after-close,
+    reports) under the database lease. Safe to start from anywhere; nothing runs twice."""
+    from anchorline.log import configure_logging
+    from anchorline.scheduler.worker import run_tick
+
+    s = _settings()
+    configure_logging(s.log_level)
+    raise typer.Exit(run_tick(s, runner=runner))
 
 
 def _session_factory(settings):

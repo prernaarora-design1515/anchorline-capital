@@ -61,17 +61,83 @@ def beat(session_factory: Any, component: str = "worker", details: dict | None =
 EXIT_UNHEALTHY = 3
 
 
-def run_worker(settings: WorkerSettings, *, interval_seconds: float = 20, stop: threading.Event | None = None,
-               live: Any = None, heartbeat_file: Any = None) -> None:
+def build_scheduler(settings: WorkerSettings, session_factory, *, live: Any = None, runner: str = "worker",
+                    heartbeat_file: Any = None):
     import os
+    import socket
+    from pathlib import Path
+
+    from anchorline import __version__
+    from anchorline.scheduler.loop import Scheduler
+    from anchorline.scheduler.plan import ORDER
+
+    if live is None:
+        from anchorline.scheduler.live_jobs import LiveJobs
+
+        live = LiveJobs(session_factory, settings)
+    return Scheduler(
+        session_factory, {n: getattr(live, n) for n in ORDER if hasattr(live, n)},
+        sessions=live.sessions, now=utcnow, after_close=getattr(live, "after_close", None),
+        holder=f"{runner}:{socket.gethostname()}-{os.getpid()}", runner=runner,
+        heartbeat_file=Path(heartbeat_file) if heartbeat_file else None,
+        beat_details={"version": __version__, "environment": settings.environment, "dry_run": settings.dry_run,
+                      "kill_switch": settings.kill_switch, "started_at": utcnow().isoformat()},
+        reports=live if hasattr(live, "due_reports") else None,
+    )
+
+
+def run_tick(settings: WorkerSettings, *, runner: str = "tick", live: Any = None) -> int:
+    """One tick: take the lease, run every job that is due, record it, release the lease, exit.
+
+    Safe to start from anywhere (GitHub Actions, the PC, by hand): the lease means only one tick works at
+    a time, and job_runs keys mean nothing is done twice. Returns 0, or 1 if a job failed.
+    """
+    from anchorline.db.engine import make_engine, make_session_factory
+
+    assert_paper(settings.alpaca_base_url, paper_flag=True)
+    engine = make_engine(settings.sqlalchemy_url)
+    sched = build_scheduler(settings, make_session_factory(engine), live=live, runner=runner)
+    try:
+        rep = sched.tick()
+        log.info("tick", runner=runner, phase=rep.phase, standby=rep.standby,
+                 ran={o.name: o.status for o in rep.outcomes if o.status != "done_before"})
+        return 1 if rep.errors else 0
+    finally:
+        try:
+            sched.release()
+        except Exception:  # noqa: BLE001
+            pass
+        engine.dispose()
+
+
+# Standby (the PC): tick only when no other runner has ticked for this long. Overnight GitHub ticks every
+# 30 min, so the PC waits longer there; this also lets the free database sleep between ticks.
+STANDBY_GRACE = {"active": 420, "overnight": 2400}
+ACTIVE_PHASES = ("premarket", "opening_wait", "session", "closing", "after_close", "calendar_unknown")
+
+
+def last_tick(session_factory):
+    """Start time of the latest tick (by any runner, including us) that held the lease and did work."""
+    from sqlalchemy import select
+
+    from anchorline.db.models import Tick
+    from anchorline.timeutil import ensure_utc
+
+    with session_factory() as s:
+        t = s.scalar(select(Tick.started_at).where(Tick.standby.is_(False))
+                     .order_by(Tick.started_at.desc()).limit(1))
+    return ensure_utc(t) if t else None
+
+
+def run_worker(settings: WorkerSettings, *, interval_seconds: float = 20, stop: threading.Event | None = None,
+               live: Any = None, heartbeat_file: Any = None, standby: bool = False) -> None:
     import socket
     from pathlib import Path
 
     from anchorline import __version__
     from anchorline.db.engine import make_engine, make_session_factory
     from anchorline.email.notify import notify_operator
-    from anchorline.scheduler.loop import Scheduler, WorkerUnhealthy
-    from anchorline.scheduler.plan import ORDER
+    from anchorline.scheduler.loop import WorkerUnhealthy
 
     assert_paper(settings.alpaca_base_url, paper_flag=True)
     engine = make_engine(settings.sqlalchemy_url)
@@ -90,28 +156,35 @@ def run_worker(settings: WorkerSettings, *, interval_seconds: float = 20, stop: 
         except ValueError:  # not in main thread (tests)
             pass
 
-    if live is None:
-        from anchorline.scheduler.live_jobs import LiveJobs
+    from datetime import timedelta
 
-        live = LiveJobs(session_factory, settings)
-    started = utcnow().isoformat()
-    sched = Scheduler(
-        session_factory, {n: getattr(live, n) for n in ORDER if hasattr(live, n)},
-        sessions=live.sessions, now=utcnow, after_close=getattr(live, "after_close", None),
-        holder=f"{socket.gethostname()}-{os.getpid()}",
-        heartbeat_file=Path(heartbeat_file) if heartbeat_file else Path("var") / "worker.heartbeat",
-        beat_details={"version": __version__, "environment": settings.environment, "dry_run": settings.dry_run,
-                      "kill_switch": settings.kill_switch, "started_at": started},
-        reports=live if hasattr(live, "due_reports") else None,
-    )
-    log.info("worker_started", environment=settings.environment, dry_run=settings.dry_run, version=__version__)
+    hb = Path(heartbeat_file) if heartbeat_file else Path("var") / "worker.heartbeat"
+    sched = build_scheduler(settings, session_factory, live=live, runner=f"pc-{socket.gethostname()}"[:60],
+                            heartbeat_file=hb)
+    log.info("worker_started", environment=settings.environment, dry_run=settings.dry_run, version=__version__,
+             standby=standby)
+    next_check = None  # standby: when to look at the database again
     code = 0
     try:
         while not stop.is_set():
             try:
-                rep = sched.tick()
-                log.info("tick", phase=rep.phase, standby=rep.standby,
-                         ran={o.name: o.status for o in rep.outcomes if o.status != "done_before"})
+                due = True
+                if standby:
+                    sched._touch_file()  # the watchdog sees we are alive even while we wait
+                    grace = STANDBY_GRACE["active" if sched.current_phase() in ACTIVE_PHASES else "overnight"]
+                    now = utcnow()
+                    if next_check is not None and now < next_check:
+                        due = False
+                    else:
+                        last = last_tick(session_factory)
+                        due = last is None or (now - last).total_seconds() >= grace
+                        next_check = None if due else last + timedelta(seconds=grace)
+                if due:
+                    rep = sched.tick()
+                    log.info("tick", phase=rep.phase, standby=rep.standby,
+                             ran={o.name: o.status for o in rep.outcomes if o.status != "done_before"})
+                    if standby:
+                        sched.release()  # hand the lease back so the primary runner can work
             except WorkerUnhealthy as e:
                 log.error("worker_unhealthy", error=str(e))
                 notify_operator(session_factory, settings, key=f"unhealthy:{utcnow():%Y-%m-%dT%H}",

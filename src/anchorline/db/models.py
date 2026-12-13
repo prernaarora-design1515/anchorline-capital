@@ -447,3 +447,21 @@ class Heartbeat(Base):
     component: Mapped[str] = mapped_column(String(32), primary_key=True)
     last_beat_at: Mapped[datetime]
     details: Mapped[dict[str, Any] | None]
+
+
+class Tick(Base):
+    """One scheduler tick by any runner (GitHub Actions, the PC): when, who, whether it held the lease.
+
+    Used for the staleness alert (dashboard + daily report) and to measure how regular the schedule is.
+    """
+
+    __tablename__ = "ticks"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(index=True)
+    finished_at: Mapped[datetime | None]
+    runner: Mapped[str] = mapped_column(String(64))
+    holder: Mapped[str] = mapped_column(String(128))
+    phase: Mapped[str | None] = mapped_column(String(32))
+    standby: Mapped[bool] = mapped_column(Boolean, default=False)
+    ran: Mapped[dict[str, Any] | None]
+    error: Mapped[str | None] = mapped_column(String(500))

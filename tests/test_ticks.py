@@ -1,0 +1,130 @@
+"""Tick mode: one tick does the due work and exits; a database lease keeps two runners from working at once."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+
+from anchorline.db.models import Heartbeat, Lease, Tick
+from anchorline.execution.fake import weekday_sessions
+from anchorline.scheduler.loop import LEASE, Scheduler
+from anchorline.scheduler.plan import CADENCE, ORDER
+from anchorline.scheduler.worker import last_tick
+from exechelp import Clock
+from newshelp import make_db
+
+ET = ZoneInfo("America/New_York")
+TUE = date(2026, 12, 15)
+
+
+def et(d, hh, mm=0):
+    return datetime.combine(d, time(hh, mm), ET).astimezone(timezone.utc)
+
+
+def sched(sf, clock, jobs, holder, runner="github-actions"):
+    return Scheduler(sf, jobs, sessions=lambda a, b: weekday_sessions(a, b, set()), now=clock, holder=holder,
+                     runner=runner)
+
+
+def test_tick_records_who_ticked_and_beats_with_market_sessions():
+    sf, clock = make_db(), Clock()
+    clock.set_et(TUE, 10, 0)
+    rep = sched(sf, clock, {"execute": lambda: {}}, "gh:1").tick()
+    assert rep.phase == "session" and not rep.standby
+    with sf() as s:
+        t = s.scalar(select(Tick))
+        assert t.runner == "github-actions" and t.standby is False and t.ran == {"execute": "ok"}
+        hb = s.get(Heartbeat, "worker")
+        assert hb.details["runner"] == "github-actions"
+        assert hb.details["sessions"] and hb.details["sessions"][0][0].startswith("2026-12-15T14:30")
+
+
+def test_second_runner_waits_while_the_first_holds_the_lease():
+    sf, clock = make_db(), Clock()
+    clock.set_et(TUE, 10, 0)
+    a, b = sched(sf, clock, {"execute": lambda: {}}, "pc:1", "pc"), sched(sf, clock, {"execute": lambda: {}}, "gh:2")
+    assert not a.tick().standby  # a keeps the lease (not released)
+    rb = b.tick()
+    assert rb.standby and rb.outcomes == []
+    with sf() as s:
+        assert s.get(Heartbeat, "worker").details["runner"] == "pc"  # standby does not overwrite the heartbeat
+        assert [t.standby for t in s.scalars(select(Tick).order_by(Tick.id))] == [False, True]
+    a.release()
+    clock.advance(minutes=1)
+    assert not b.tick().standby
+
+
+def test_lease_expires_if_a_runner_dies_mid_tick():
+    sf, clock = make_db(), Clock()
+    clock.set_et(TUE, 10, 0)
+    dead = sched(sf, clock, {}, "gh:dead")
+    assert dead._lease()
+    other = sched(sf, clock, {"execute": lambda: {}}, "pc:1", "pc")
+    assert other.tick().standby
+    clock.advance(seconds=181)
+    assert not other.tick().standby
+
+
+def test_runner_that_loses_the_lease_stops_before_the_next_job():
+    sf, clock = make_db(), Clock()
+    clock.set_et(TUE, 10, 0)
+    ran = []
+
+    def steal():
+        ran.append("ingest")
+        with sf() as s:  # simulate another runner taking over (e.g. our lease expired during a long job)
+            s.get(Lease, LEASE).holder = "intruder"
+            s.commit()
+        return {}
+
+    rep = sched(sf, clock, {"ingest": steal, "execute": lambda: ran.append("execute") or {}}, "gh:1").tick()
+    assert ran == ["ingest"]  # execute never ran: two runners can never trade at once
+    assert [o.name for o in rep.outcomes] == ["ingest"]
+
+
+def test_lease_is_renewed_while_a_long_tick_works():
+    sf, clock = make_db(), Clock()
+    clock.set_et(TUE, 10, 0)
+
+    def slow():
+        clock.advance(seconds=150)
+        return {}
+
+    s1 = sched(sf, clock, {"ingest": slow, "execute": slow}, "gh:1")
+    s1.tick()
+    with sf() as s:
+        lease = s.get(Lease, LEASE)
+        assert lease.holder == "gh:1"
+        exp = lease.expires_at if lease.expires_at.tzinfo else lease.expires_at.replace(tzinfo=timezone.utc)
+        assert exp > clock() - timedelta(seconds=150)  # renewed before execute, not left at the first expiry
+
+
+def test_snapshot_runs_every_5_minutes_in_market_hours_and_hourly_otherwise():
+    assert "snapshot" in ORDER and ORDER.index("execute") < ORDER.index("snapshot")
+    c = CADENCE["snapshot"]
+    assert c["session"] == c["opening_wait"] == c["closing"] == 5 and c["overnight"] == 60 and c["premarket"] == 60
+
+
+def test_missed_ticks_catch_up_the_snapshot_once():
+    sf, clock, calls = make_db(), Clock(), []
+    clock.set_et(TUE, 10, 0)
+    s1 = sched(sf, clock, {"snapshot": lambda: calls.append(1) or {}}, "gh:1")
+    s1.tick()
+    s1.tick()
+    assert calls == [1]  # same 5-minute bucket: not repeated
+    clock.advance(minutes=47)  # runner was down for a while
+    s1.tick()
+    assert calls == [1, 1]  # one catch-up run, not one per missed bucket
+
+
+def test_last_tick_ignores_standby_ticks():
+    sf, clock = make_db(), Clock()
+    clock.set_et(TUE, 10, 0)
+    a = sched(sf, clock, {}, "pc:1", "pc")
+    a.tick()
+    t0 = clock()
+    clock.advance(minutes=3)
+    sched(sf, clock, {}, "gh:2").tick()  # standby: a still holds the lease
+    assert last_tick(sf) == t0

@@ -290,12 +290,13 @@ T830 = time(8, 30)
 @pytest.mark.parametrize("now,expected", [
     (et(TUE, 8, 29), []),
     (et(TUE, 8, 30), [("daily", TUE)]),
-    (et(TUE, 15, 59), [("daily", TUE)]),           # late rather than never, until the close
-    (et(TUE, 16, 0), []),
+    (et(TUE, 15, 59), [("daily", TUE)]),
+    (et(TUE, 23, 59), [("daily", TUE)]),           # late rather than never: missed ticks catch up that US day
+    (et(date(2026, 12, 16), 0, 1), []),            # next US day before its report time
     (et(date(2026, 12, 12), 9, 0), []),             # Saturday before the pilot
     (et(date(2026, 12, 19), 9, 0), [("wrapup", date(2026, 12, 18))]),  # wrap-up still caught up on Saturday
-    (et(date(2026, 12, 18), 16, 19), []),
-    (et(date(2026, 12, 18), 16, 20), [("wrapup", date(2026, 12, 18))]),
+    (et(date(2026, 12, 18), 16, 19), [("daily", date(2026, 12, 18))]),
+    (et(date(2026, 12, 18), 16, 20), [("daily", date(2026, 12, 18)), ("wrapup", date(2026, 12, 18))]),
     (et(date(2026, 12, 21), 9, 0), [("daily", date(2026, 12, 21)), ("wrapup", date(2026, 12, 18))]),
 ])
 def test_due_reports(now, expected):
