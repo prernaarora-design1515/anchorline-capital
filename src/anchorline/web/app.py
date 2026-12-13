@@ -152,7 +152,9 @@ def index() -> HTMLResponse:
 
 @app.get("/summary", response_class=HTMLResponse)
 def summary() -> HTMLResponse:
-    return _page("summary", lambda s: {**_common(s), "title": "Summary"})
+    from anchorline.web import data
+
+    return _page("summary", lambda s: {**_common(s), "title": "Summary", "today": data.today_line(s)})
 
 
 @app.get("/family", response_class=HTMLResponse)
@@ -193,6 +195,16 @@ def operator() -> HTMLResponse:
                 "trust": data.trust_changes(s), "events": data.by_event(s), "policies": data.policy_versions(s),
                 "mails": mails, "sent": sent, "costs": data.cost_per_day(s), "quota": data.model_quota(s)}
     return _page("operator", build)
+
+
+@app.get("/evaluate", response_class=HTMLResponse)
+def evaluate() -> HTMLResponse:
+    from anchorline.web import data
+
+    def build(s):
+        c = _common(s)
+        return {**c, "title": "Evaluate", "checks": data.evaluate(s, c["acct"], c["start"])}
+    return _page("evaluate", build)
 
 
 @app.get("/karthik", response_class=HTMLResponse)

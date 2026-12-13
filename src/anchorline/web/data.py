@@ -109,7 +109,14 @@ def svg_curve(c: dict[str, Any], w: int = 640, h: int = 200) -> str:
 
 
 def trades(s: Session, limit: int = 200) -> list[dict[str, Any]]:
+    from anchorline.db.models import Order
+
     rows = s.scalars(select(Trade).where(Trade.dry_run.is_(False)).order_by(desc(Trade.created_at)).limit(limit)).all()
+    order_ids: dict[int, list[str]] = defaultdict(list)
+    if rows:
+        for tid, coid in s.execute(select(Order.trade_id, Order.client_order_id)
+                                   .where(Order.trade_id.in_([t.id for t in rows])).order_by(Order.id)).all():
+            order_ids[tid].append(coid)
     out = []
     for t in rows:
         out.append({"id": t.id, "ticker": t.ticker, "status": t.status, "thesis": t.thesis, "headline": t.headline,
@@ -119,7 +126,8 @@ def trades(s: Session, limit: int = 200) -> list[dict[str, Any]]:
                     "pnl": _f(t.realized_pnl), "return_pct": _f(t.return_pct), "spy_return_pct": _f(t.spy_return_pct),
                     "planned_exit": t.planned_exit_date.isoformat() if t.planned_exit_date else None,
                     "deadline": t.exit_deadline_session.isoformat() if t.exit_deadline_session else None,
-                    "stop": _f(t.stop_price), "target": _f(t.take_profit_price)})
+                    "stop": _f(t.stop_price), "target": _f(t.take_profit_price),
+                    "orders": order_ids.get(t.id, []), "entry_order": f"al-d{t.decision_id}-entry"})
     return out
 
 
@@ -332,3 +340,101 @@ def model_quota(s: Session, now: datetime | None = None) -> dict[str, Any]:
     paused = blocks.get("daily_quota", 0) > 0 or blocks.get("billing_or_tier", 0) > 0 or blocks.get("blocked_by_guard", 0) > 0
     return {"day_start": _iso(day0), "calls": dict(calls), "total": sum(calls.values()), "blocks": dict(blocks),
             "limited": paused, "last_block": last_block}
+
+
+def today_line(s: Session, now: datetime | None = None) -> dict[str, Any]:
+    """'What did the system do today' (US Eastern trading day), with the reason when nothing was bought."""
+    from zoneinfo import ZoneInfo
+
+    from anchorline.db.models import SignalRun
+
+    now = now or utcnow()
+    et = ZoneInfo("America/New_York")
+    day = now.astimezone(et).date()
+    start = datetime.combine(day, datetime.min.time(), et)
+    news = s.scalar(select(func.count()).select_from(NewsItem).where(NewsItem.fetched_at >= start)) or 0
+    dec = s.execute(select(Decision.status, Decision.stage, Decision.reason)
+                    .where(Decision.created_at >= start, Decision.mode == "live")).all()
+    bought = s.scalar(select(func.count()).select_from(Trade).where(Trade.dry_run.is_(False), Trade.entered_at >= start)) or 0
+    sold = s.scalar(select(func.count()).select_from(Trade).where(Trade.dry_run.is_(False), Trade.exited_at >= start)) or 0
+    runs = s.scalar(select(func.count()).select_from(SignalRun).where(SignalRun.started_at >= start)) or 0
+    hb = s.get(Heartbeat, "worker")
+    mkt_day = any(datetime.fromisoformat(o).astimezone(et).date() == day
+                  for o, _ in ((hb.details or {}).get("sessions") or [])) if hb else None
+    reasons: dict[str, int] = defaultdict(int)
+    for status, stage, reason in dec:
+        if status in ("rejected", "skipped"):
+            reasons[(reason or stage or "other").split(":")[0][:60]] += 1
+    top = sorted(reasons.items(), key=lambda kv: -kv[1])[:3]
+    if bought or sold:
+        why = None
+    elif mkt_day is False:
+        why = "The US market is closed today, so no trades are made (news is still read)."
+    elif day < date_(2026, 12, 14):
+        why = "Trading starts on Monday 14 December 2026; until then the system only reads news."
+    elif dec:
+        why = (f"{len(dec)} idea(s) were checked and none passed: "
+               + ", ".join(f"{k} ({n})" for k, n in top) + ".")
+    elif runs:
+        why = "The decision step ran but no news item qualified as a trade idea."
+    else:
+        why = "The decision step has not run yet today."
+    return {"day": day.isoformat(), "news": news, "ideas": len(dec), "bought": bought, "sold": sold,
+            "why": why}
+
+
+def date_(y: int, m: int, d: int):
+    from datetime import date
+
+    return date(y, m, d)
+
+
+def evaluate(s: Session, acct: dict[str, Any], start: float, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Requirement-by-requirement checklist for the assessor, each with a live status and where to look."""
+    from anchorline.db.models import Report
+
+    now = now or utcnow()
+    trades_all = s.scalars(select(Trade).where(Trade.dry_run.is_(False), Trade.entry_qty > 0)).all()
+    closed = [t for t in trades_all if t.status == "closed"]
+    linked = [t for t in trades_all if t.news_url and t.headline and t.news_published_at]
+    reasoned = [t for t in linked if t.thesis and t.planned_exit_date and t.source_name]
+    late = [t for t in closed if t.exit_deadline_session and t.exited_at
+            and ensure_utc(t.exited_at).date() > t.exit_deadline_session]
+    reports = s.scalar(select(func.count()).select_from(Report).where(Report.email_out_id.is_not(None))) or 0
+    email_changes = s.scalar(select(func.count()).select_from(PolicyVersion).where(PolicyVersion.origin == "email")) or 0
+    trust_n = s.scalar(select(func.count()).select_from(TrustUpdate)) or 0
+    eq = acct.get("equity") or start
+    cash = acct.get("cash")
+    pos = acct.get("positions") or {}
+    biggest = max((abs(p.get("mv") or 0) for p in pos.values()), default=0.0)
+    lv = liveness(s, now)
+    n = len(trades_all)
+    rows = [
+        ("Paper account only", "Enforced",
+         "The worker refuses to start unless the trading URL is Alpaca's paper endpoint.", "/health"),
+        ("Every position opened on a specific, linkable news event",
+         "No trades yet" if not n else f"{len(linked)} of {n} trades have a news link", "Operator view, Trades", "/operator"),
+        ("Sold within 3 trading days (entry day = day 1)",
+         "No trades yet" if not closed else (f"{len(closed) - len(late)} of {len(closed)} closed on time"),
+         "Each trade shows its planned exit and deadline.", "/operator"),
+        ("No stock above 10% of equity (new positions 8% or less)",
+         f"Largest holding now {biggest / eq:.1%} of equity" if eq else "-", "Checked by the risk engine before every order.", "/operator"),
+        ("Never out of cash; keep a 10% cash floor",
+         "-" if cash is None else f"Cash now {cash / eq:.0%} of equity", "Cash, not margin, is checked, counting open buy orders.", "/summary"),
+        ("Long only: no shorting, margin, options or crypto", "Enforced",
+         "Only US stocks are bought; sells never exceed shares held.", "/operator"),
+        ("At least 20 completed trades by 18 Dec (never forced)", f"{len(closed)} of 20",
+         "Completed = opened and closed.", "/operator"),
+        ("Every trade has a stored reason: headline, source, URL, time, thesis, planned exit",
+         "No trades yet" if not n else f"{len(reasoned)} of {n} complete", "Operator view, Trades", "/operator"),
+        ("All positions closed before the final close on 18 Dec", "Scheduled" if now.date().isoformat() < "2026-12-19" else
+         ("Done" if not pos else f"{len(pos)} still open"), "New entries stop at 12:00 ET on 18 Dec; everything is sold from 15:30 ET.", "/summary"),
+        ("No human input; recovers after a crash or restart",
+         "Running" if lv["worker_ok"] else "Worker quiet", f"Runs every 5 minutes on GitHub Actions; last run {lv['last_tick_at'] or '-'} UTC.", "/health"),
+        ("Daily email report", f"{reports} sent", "Sent about 19:00 IST each trading day, including quiet days.", "/operator"),
+        ("Obeys condition changes from the authorised squad email", f"{email_changes} change(s) applied",
+         "Operator view, Policy versions and Email log.", "/operator"),
+        ("Learns which sources to trust", f"{trust_n} trust update(s)", "Operator view, Source trust.", "/operator"),
+        ("Live dashboard", "Live", "This site: read-only, no login.", "/"),
+    ]
+    return [{"req": r, "status": st, "evidence": ev, "href": h} for r, st, ev, h in rows]

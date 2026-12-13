@@ -19,8 +19,8 @@ BASE = """<!doctype html><html lang="en" data-theme="dark"><head><meta charset="
 <canvas id="stars" aria-hidden="true"></canvas>
 <header class="top">
 <a class="brand" href="/" aria-label="Anchorline Capital home"><span class="mark" aria-hidden="true"></span><span>Anchorline <span class="g">Capital</span></span></a>
-<nav class="nav" aria-label="Views" data-tour="Switch between the views here: Home, the Operator view with every detail, the Family view showing one family's share, and a one-screen Summary.">
-<a href="/">Home</a><a href="/operator">Operator (Karthik)</a><a href="/family">Family</a><a href="/summary">Summary (Mr Anand)</a></nav>
+<nav class="nav" aria-label="Views" data-tour="Switch between the views here: Home, the Operator view with every detail, the Family view showing one family's share, a one-screen Summary, and Evaluate: a checklist for the assessor.">
+<a href="/">Home</a><a href="/operator">Operator (Karthik)</a><a href="/family">Family</a><a href="/summary">Summary (Mr Anand)</a><a href="/evaluate">Evaluate</a></nav>
 <div class="actions">
 <button class="btn" id="tour-btn" type="button" aria-label="Take a guided tour of this page">Tour<span class="long"> this page</span></button>
 <button class="icon" id="theme-btn" type="button" aria-label="Switch light or dark mode" data-tour="Light or dark mode. Your choice is remembered on this device.">
@@ -62,6 +62,7 @@ INDEX = """{% extends "base" %}{% block body %}
 <h1>A news-driven <span class="g">paper-trading</span> pilot</h1>
 <p class="lead">Anchorline Capital pilot: a $100,000 paper (simulated) account that trades only on specific,
 linkable news. Choose a view. No login needed; everything is read-only.</p>
+<p><a class="btn ghost" href="/evaluate" data-tour="Assessing this assignment? Start here: a checklist of every requirement with its live status and evidence.">Assessing this pilot? Start here &#8594;</a></p>
 <div class="cards" data-tour="Pick a view. Each one is written for a different reader.">
 <a class="card" href="/operator"><b>Operator view</b><span>For Karthik: every trade and its reason with news links,
 ideas not taken, positions, equity versus SPY, source trust, policy changes, email log, health and cost.</span><span class="go">Open <i>&rarr;</i></span></a>
@@ -96,6 +97,9 @@ TILES = """<div class="grid" data-tour="The key numbers: portfolio value, return
 SUMMARY = """{% extends "base" %}{% block body %}
 <p class="eyebrow">For Mr Anand</p>
 <h1>Summary</h1>
+{% if today %}<p class="lead" data-tour="What the system did today, in one line: news read, ideas checked, buys and sells, and why nothing was bought on a quiet day.">
+<strong>Today ({{ today.day }}, US Eastern):</strong> read {{ today.news }} news item(s), checked {{ today.ideas }} trade idea(s),
+bought {{ today.bought }}, sold {{ today.sold }}.{% if today.why %} {{ today.why }}{% endif %}</p>{% endif %}
 {% include "tiles" %}
 {% if acct.available %}<p class="mut">Values as of {{ acct.as_of|when }}. Starting value {{ acct.starting_equity|money }}.</p>{% endif %}
 <section data-tour="What the fund holds right now, and the date by which each position must be sold (at most 3 trading days).">
@@ -149,7 +153,8 @@ OPERATOR = """{% extends "base" %}{% block body %}
 {% for t in trades %}<tr><td><b>{{ t.ticker }}</b><br><span class="mut">{{ t.status }}</span></td>
 <td><a href="{{ t.url }}" rel="noopener noreferrer" target="_blank">{{ t.headline }}</a><br><span class="mut">{{ t.source }}, {{ t.published_at|when_short }}</span><br>{{ t.thesis }}
 <br><span class="mut">Planned exit {{ t.planned_exit or '-' }}, deadline {{ t.deadline or '-' }}; stop {{ t.stop|money }}, target {{ t.target|money }}</span></td>
-<td class="n">{{ t.qty|num }} @ {{ t.entry_price|money }}<br><span class="mut">{{ t.entered_at|when_short }}</span></td>
+<td class="n">{{ t.qty|num }} @ {{ t.entry_price|money }}<br><span class="mut">{{ t.entered_at|when_short }}</span>
+<br><span class="mut mono" title="Alpaca client order IDs">{{ t.entry_order }}{% for o in t.orders %}{% if o != t.entry_order %}<br>{{ o }}{% endif %}{% endfor %}</span></td>
 <td class="n">{{ t.exit_price|money }}<br><span class="mut">{{ t.exited_at|when_short }}{% if t.exit_reason %}<br>{{ t.exit_reason }}{% endif %}</span></td>
 <td class="n {{ t.pnl|cls }}">{{ t.pnl|money_signed }}<br>{{ t.return_pct|pct }}{% if t.spy_return_pct is not none %}<br><span class="mut">SPY {{ t.spy_return_pct|pct }}</span>{% endif %}</td></tr>{% endfor %}
 </table></div>{% else %}<p class="empty">No trades yet.</p>{% endif %}
@@ -225,4 +230,41 @@ last heartbeat {{ health.heartbeat_at|when }}{% if health.phase %}, phase {{ hea
 </section>
 {% endblock %}"""
 
-TEMPLATES = {"base": BASE, "index": INDEX, "tiles": TILES, "summary": SUMMARY, "family": FAMILY, "operator": OPERATOR}
+EVALUATE = """{% extends "base" %}{% block body %}
+<p class="eyebrow">For the assessor</p>
+<h1>How to evaluate this pilot</h1>
+<p class="lead">Anchorline Capital reads public US market news and SEC filings, buys a stock only when a specific
+news event supports it, sells within 3 trading days, and runs by itself on an Alpaca paper account
+($100,000 simulated) from 14 to 18 December 2026. An AI model only proposes; fixed rules in code approve, resize or reject every order.</p>
+<section data-tour="Each requirement from the brief, its live status, and where the evidence is.">
+<h2>Requirements checklist</h2>
+<div class="tw"><table><tr><th>Requirement</th><th>Status</th><th>Evidence</th></tr>
+{% for r in checks %}<tr><td>{{ r.req }}</td><td><b>{{ r.status }}</b></td><td>{{ r.evidence }} <a href="{{ r.href }}">Open &#8594;</a></td></tr>{% endfor %}
+</table></div>
+</section>
+<section data-tour="Where each kind of evidence lives.">
+<h2>Where to find things</h2>
+<ul>
+<li><b>Trades and their news links:</b> <a href="/operator">Operator view</a>, Trades. Each row has the headline (clickable), source, publish time, thesis, planned exit, entry and exit, and P&amp;L.</li>
+<li><b>Ideas the system rejected, and why:</b> Operator view, Ideas not taken.</li>
+<li><b>Daily emails:</b> sent to the squad address about 19:00 IST each trading day (before the US open); listed in the Operator view, Email log.</li>
+<li><b>Condition changes by email:</b> Operator view, Policy versions (each with its origin and time) and Email log.</li>
+<li><b>Source trust learning:</b> Operator view, Source trust and Trust changes.</li>
+<li><b>System health:</b> <a href="/health">/health</a> (last worker run, market open or closed).</li>
+<li><b>Source code and full write-up:</b> the GitHub repository linked below (EVALUATION.md).</li>
+</ul>
+</section>
+<section data-tour="How to check any trade against the Alpaca paper account yourself.">
+<h2>Verify a trade against Alpaca</h2>
+<ol>
+<li>Every order this system sends has a client order ID starting with <code>al-</code>:
+<code>al-d&lt;decision&gt;-entry</code> for a buy (with its broker-side stop and target),
+<code>al-t&lt;trade&gt;-exit-&lt;n&gt;</code>, <code>-protect-</code> or <code>-trim-</code> for sells.</li>
+<li>In the Alpaca paper dashboard, open Orders and match the client order ID shown under each trade's entry in the Operator view.</li>
+<li>Times here are shown in IST and US Eastern; Alpaca shows US Eastern. Fill price and quantity should match to the cent and share.</li>
+<li>The news link and its publish time come before the buy time for every trade.</li>
+</ol>
+</section>
+{% endblock %}"""
+
+TEMPLATES = {"base": BASE, "index": INDEX, "tiles": TILES, "summary": SUMMARY, "family": FAMILY, "operator": OPERATOR, "evaluate": EVALUATE}

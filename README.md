@@ -9,6 +9,8 @@ Status: **M0-M10 built** (524 tests). What is live-verified, integration-tested 
 what still needs the owner's approval, is in [PROGRESS.md](PROGRESS.md) and
 [docs/SUBMISSION_READINESS.md](docs/SUBMISSION_READINESS.md).
 
+Assessor? Start with [EVALUATION.md](EVALUATION.md) or the dashboard's `/evaluate` page.
+
 ## Architecture
 
 ```
@@ -16,7 +18,7 @@ what still needs the owner's approval, is in [PROGRESS.md](PROGRESS.md) and
    SEC EDGAR 8-K / Form 4 . Alpaca-Benzinga news . Fed . BLS . BEA
                                    |
  +---------------------------------v---------------------------------+
- | WORKER (student's PC, always on; watchdog + Windows logon task)   |
+ | WORKER TICK (GitHub Actions every 5 min; PC as hot standby; lease) |
  |                                                                   |
  |  ingest -> rules -> Gemini triage -> Gemini decision -> RISK ENGINE -> executor -> Alpaca PAPER
  |  (dedup,   (cheap,   (free tier,     (free tier,       (pure code,    (bracket      (paper URL
@@ -113,18 +115,22 @@ with the trade that caused it (`anchorline trust-history`).
 | Vercel dashboard | Hobby | $0 |
 | Gmail | existing account, app password | $0 |
 | Alpaca | paper account, free IEX/delayed-SIP data | $0 |
-| Worker host | the student's own PC | $0 (electricity) |
+| Worker ticks | GitHub Actions on the public repository (free), the student's PC as standby | $0 |
 
 ## Assumptions and known limitations
 Full list: [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md), decisions: [docs/DECISIONS.md](docs/DECISIONS.md),
 review: [docs/M9_REVIEW.md](docs/M9_REVIEW.md). The main ones:
-- The worker runs on a home PC: a power cut, sleep or lost internet pauses it. Broker-side stops keep
-  protecting positions; the watchdog and logon task restart it.
+- The worker runs as ticks on GitHub Actions' free schedule (every 5 min in US hours, every 30 min
+  otherwise), with the PC as a hot standby through the same database lease. GitHub runs schedules on a
+  best-effort basis (runs can start late under load), and **disables scheduled workflows after 60 days
+  without repository activity**; neither matters much for a 5-day pilot, and broker-side stops protect
+  positions between ticks. A gap over 15 min in market hours is flagged on the dashboard and in the report.
 - Free data: IEX quotes are thinner than the consolidated tape; bars come from delayed SIP.
 - Free Gemini tier: if the daily quota runs out, no new entries that day (exits never need the model).
 - Same-domain Workspace mail may lack the authentication header; genuine squad mail would then fail
   closed (not obeyed) until verified with a real message.
-- Neon compute-hours: the worker keeps the database awake (~6 CU-h/day).
+- Neon free compute allowance (100 CU-hours a month): ticks keep the database awake in US hours and let it
+  sleep between the 30-minute overnight ticks.
 - Entries only 09:45-15:30 ET; news outside market hours is acted on the next session if still fresh.
 
 ## How to run
@@ -137,8 +143,13 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m anchorline.cli migrate
 .\.venv\Scripts\python.exe -m anchorline.cli doctor          # every connection; no orders
 .\.venv\Scripts\python.exe -m anchorline.cli release-check   # pre-window checks + next run times in IST/ET
-.\.venv\Scripts\python.exe -m anchorline.cli supervise       # watchdog + worker
+.\.venv\Scripts\python.exe -m anchorline.cli tick            # one tick: all due work, then exit
+.\.venv\Scripts\python.exe -m anchorline.cli supervise       # PC hot standby (watchdog + worker --standby)
+.\.venv\Scripts\python.exe -m anchorline.cli mark-submitted 2026-12-15   # footer: Submitted for assessment
 ```
+
+In production the primary runner is `.github/workflows/tick.yml` (every 5 min in US hours, 30 min otherwise).
+Its settings come from GitHub Actions secrets (`scripts/set-github-secrets.ps1` copies them from `.env`).
 
 Always run commands as `python -m anchorline.cli ...`: Windows Smart App Control blocks the
 pip-generated `anchorline.exe` launcher on this machine. The release steps are in

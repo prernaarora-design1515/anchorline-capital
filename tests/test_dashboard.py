@@ -17,7 +17,7 @@ from newshelp import make_db
 from sighelp import seed_sources
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
-PAGES = ["/", "/operator", "/family", "/summary", "/karthik", "/anand"]
+PAGES = ["/", "/operator", "/family", "/summary", "/karthik", "/anand", "/evaluate"]
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 
 
@@ -231,3 +231,20 @@ def test_operator_shows_model_calls_today_and_quota_pause(client):
         s.commit()
     t = client(sf).get("/operator").text
     assert "Model calls today" in t and "Free-tier limit reached today" in t and "exits and stops keep working" in t
+
+
+def test_evaluate_page_has_live_checklist_and_how_to_verify(client):
+    t = client(populated()).get("/evaluate").text
+    assert "Requirements checklist" in t and "1 of 20" in t and "2 of 2 trades have a news link" in t
+    assert "1 change(s) applied" in t and "al-d" in t and "Verify a trade against Alpaca" in t
+    assert 'href="/evaluate"' in client(populated()).get("/").text  # linked from home
+
+
+def test_operator_trade_shows_alpaca_client_order_id(client):
+    t = client(populated()).get("/operator").text
+    assert "-entry" in t and "al-d" in t
+
+
+def test_summary_says_what_the_system_did_today(client):
+    t = client(populated()).get("/summary").text
+    assert "Today (" in t and "news item(s)" in t and "trade idea(s)" in t
