@@ -131,3 +131,19 @@ def test_final_flatten_wins_over_a_trim_stuck_on_a_halted_stock():
     w.cycle(4)
     t = w.trades()[0]
     assert t.status == "closed" and t.exit_reason == "final" and w.broker.qty == {}
+
+
+def test_grading_account_cannot_buy_before_monday_14_dec_open_buffer():
+    """Production settings: a fully valid proposal is held until 14 Dec 09:45 ET (20:15 IST)."""
+    for d, hh, mm, reason in [(date(2026, 12, 11), 11, 0, "before_trading_start_date"),
+                              (date(2026, 12, 14), 9, 44, "opening_buffer")]:
+        w = World(environment="production", trading_start_date=date(2026, 12, 14))
+        w.clock.set_et(d, hh, mm)
+        w.propose(age_min=0)
+        rep = w.cycle()
+        assert rep.counts[f"deferred:{reason}"] == 1 and w.broker.submits == [], (d, hh, mm)
+    w = World(environment="production", trading_start_date=date(2026, 12, 14))
+    w.clock.set_et(date(2026, 12, 14), 9, 46)
+    w.propose(age_min=0)
+    w.cycle()
+    assert len(w.broker.submits) == 1  # the first moment it may trade
