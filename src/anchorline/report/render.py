@@ -173,6 +173,13 @@ def render(f: dict, summary: str, summary_source: str) -> str:
           f"  Actual spend: {money(c['actual_spend_usd'])} (Gemini free tier, no billing)",
           f"  Model calls: {c['window']['calls']} since last report, {c['total']['calls']} in total "
           f"(paid-tier equivalent {money(c['total']['paid_tier_equivalent_usd'])})"]
+    q = f.get("quota") or {}
+    if q.get("entries_paused"):
+        C.append("  Free-tier limit reached: new entries paused until the quota reset; exits and stops unaffected.")
+    elif q.get("blocks"):
+        C.append("  Short rate-limit pauses: " + ", ".join(f"{k} {v}" for k, v in q["blocks"].items()) + ".")
+    else:
+        C.append("  Within the free-tier limits.")
     if want("cost"):
         L += C
 

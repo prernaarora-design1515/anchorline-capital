@@ -219,3 +219,15 @@ def test_submitted_badge_only_after_the_owner_marks_it(client, monkeypatch):
 def test_banner_shows_real_snapshot_time_and_last_tick(client):
     t = client(populated()).get("/summary").text
     assert "Account snapshot" in t and "Worker last ran" in t
+
+
+def test_operator_shows_model_calls_today_and_quota_pause(client):
+    from anchorline.db.models import LlmUsage
+
+    sf = populated()
+    with sf() as s:
+        s.add(LlmUsage(created_at=NOW, purpose="triage", model="m1", ok=True))
+        s.add(LlmUsage(created_at=NOW, purpose="decision", model="m2", ok=False, error="daily_quota: limit"))
+        s.commit()
+    t = client(sf).get("/operator").text
+    assert "Model calls today" in t and "Free-tier limit reached today" in t and "exits and stops keep working" in t

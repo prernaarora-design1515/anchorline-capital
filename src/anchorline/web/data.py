@@ -308,3 +308,27 @@ def submission(s: Session, cfg=None) -> dict[str, Any]:
     except ValueError:
         d = None
     return {"submitted": d is not None, "on": f"{d.day} {d:%B %Y}" if d else None}
+
+
+def model_quota(s: Session, now: datetime | None = None) -> dict[str, Any]:
+    """Gemini free tier, today (quotas reset at midnight Pacific): calls per purpose and any quota blocks.
+    When every model for decisions is blocked, new entries pause; exits never use the model."""
+    from zoneinfo import ZoneInfo
+
+    now = now or utcnow()
+    pt = now.astimezone(ZoneInfo("America/Los_Angeles"))
+    day0 = pt.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(ZoneInfo("UTC"))
+    rows = s.execute(select(LlmUsage.purpose, LlmUsage.error).where(LlmUsage.created_at >= day0)).all()
+    calls: dict[str, int] = defaultdict(int)
+    blocks: dict[str, int] = defaultdict(int)
+    last_block = None
+    for purpose, err in rows:
+        kind = (err or "").split(":", 1)[0]
+        if kind in ("daily_quota", "rate_limited", "blocked_by_guard", "billing_or_tier"):
+            blocks[kind] += 1
+            last_block = kind
+        if kind != "blocked_by_guard":
+            calls[purpose] += 1
+    paused = blocks.get("daily_quota", 0) > 0 or blocks.get("billing_or_tier", 0) > 0 or blocks.get("blocked_by_guard", 0) > 0
+    return {"day_start": _iso(day0), "calls": dict(calls), "total": sum(calls.values()), "blocks": dict(blocks),
+            "limited": paused, "last_block": last_block}

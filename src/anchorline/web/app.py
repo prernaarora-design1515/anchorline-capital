@@ -191,7 +191,7 @@ def operator() -> HTMLResponse:
         return {**c, "title": "Operator", "chart": data.svg_curve(cv), "has_spy": cv["has_spy"],
                 "trades": data.trades(s), "ideas": data.ideas_not_taken(s), "sources": data.sources(s),
                 "trust": data.trust_changes(s), "events": data.by_event(s), "policies": data.policy_versions(s),
-                "mails": mails, "sent": sent, "costs": data.cost_per_day(s)}
+                "mails": mails, "sent": sent, "costs": data.cost_per_day(s), "quota": data.model_quota(s)}
     return _page("operator", build)
 
 

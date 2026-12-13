@@ -399,3 +399,52 @@ def test_gmail_sent_check_looks_up_the_fixed_message_id(found):
     assert sent_contains(S(), "report:2026-12-15", imap_factory=lambda s: imap) is found
     assert imap.selected == ('"[Gmail]/Sent Mail"', True)
     assert imap.searched[-1] == message_id_for("report:2026-12-15", "system@gmail.example")
+
+
+# ------------------------------------------------------------------ uptime and quota sections (13 Dec hardening)
+class CalBroker(Broker):
+    def sessions(self, a, b):
+        return weekday_sessions(a, b, {date(2026, 12, 25)})
+
+
+def test_report_lists_market_hours_gaps_and_quota_pause():
+    from anchorline.db.models import LlmUsage, Tick
+    from anchorline.report.render import render
+
+    sf = make_db()
+    with sf() as s:
+        for i in range(10):  # ticks 09:30-10:15 ET, then nothing until 11:00
+            s.add(Tick(started_at=et(TUE, 9, 30) + timedelta(minutes=5 * i), runner="github-actions", holder="gh",
+                       phase="session", standby=False))
+        for i in range(61):
+            s.add(Tick(started_at=et(TUE, 11, 0) + timedelta(minutes=5 * i), runner="pc", holder="pc",
+                       phase="session", standby=False))
+        s.add(LlmUsage(created_at=et(TUE, 12), purpose="decision", model="m", ok=False,
+                       error="daily_quota: per day limit"))
+        s.commit()
+        f = collect(s, kind="daily", report_date=date(2026, 12, 16), window_start=et(TUE, 8, 30),
+                    window_end=et(date(2026, 12, 16), 8, 30), broker=CalBroker())
+    assert f["uptime"]["market_hours_checked"] and [g["minutes"] for g in f["uptime"]["gaps"]] == [45]
+    assert f["uptime"]["runners"] == {"github-actions": 10, "pc": 61}
+    assert f["quota"]["entries_paused"]
+    whats = [p["what"] for p in f["problems"]]
+    assert "worker stale during market hours" in whats and "Gemini free-tier limit" in whats
+    text = render(f, "summary", "template")
+    assert "WORKER UPTIME" in text and "no tick for 45 min during US market hours" in text
+    assert "new entries paused until the quota reset; exits and stops unaffected" in text
+
+
+def test_quiet_regular_day_says_no_gaps_and_within_limits():
+    from anchorline.db.models import Tick
+    from anchorline.report.render import render
+
+    sf = make_db()
+    with sf() as s:
+        for i in range(90):
+            s.add(Tick(started_at=et(TUE, 9, 20) + timedelta(minutes=5 * i), runner="github-actions", holder="gh",
+                       phase="session", standby=False))
+        s.commit()
+        f = collect(s, kind="daily", report_date=date(2026, 12, 16), window_start=et(TUE, 8, 30),
+                    window_end=et(date(2026, 12, 16), 8, 30), broker=CalBroker())
+    text = render(f, "summary", "template")
+    assert "No gap over 15 min while the US market was open." in text and "Within the free-tier limits." in text

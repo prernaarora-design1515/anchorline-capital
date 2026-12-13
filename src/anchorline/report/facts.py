@@ -219,6 +219,19 @@ def collect(s: Session, *, kind: str, report_date: date, window_start: datetime,
             q = q.where(LlmUsage.created_at >= since, LlmUsage.created_at < we)
         n, cost, tok = s.execute(q).one()
         return {"calls": int(n), "tokens": int(tok), "paid_tier_equivalent_usd": float(cost)}
+    qrows = s.execute(select(LlmUsage.error).where(LlmUsage.created_at >= ws, LlmUsage.created_at < we,
+                                                   LlmUsage.error.is_not(None))).scalars().all()
+    qblocks: dict[str, int] = {}
+    for err in qrows:
+        k = (err or "").split(":", 1)[0]
+        if k in ("daily_quota", "rate_limited", "blocked_by_guard", "billing_or_tier"):
+            qblocks[k] = qblocks.get(k, 0) + 1
+    quota_hit = any(qblocks.get(k) for k in ("daily_quota", "blocked_by_guard", "billing_or_tier"))
+    f["quota"] = {"blocks": qblocks, "entries_paused": quota_hit}
+    if quota_hit:
+        f["problems"].append({"what": "Gemini free-tier limit",
+                              "detail": "reached in this period (" + ", ".join(f"{k} {v}" for k, v in qblocks.items())
+                                        + "): new entries were paused until the quota reset; exits and stops kept working"})
     f["cost"] = {"window": usage(ws), "total": usage(None), "actual_spend_usd": 0.0,
                  "note": "Gemini free tier, no billing: actual spend is $0; the equivalent is what paid tier would cost."}
 

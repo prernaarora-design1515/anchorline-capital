@@ -213,6 +213,11 @@ last heartbeat {{ health.heartbeat_at|when }}{% if health.phase %}, phase {{ hea
 
 <section data-tour="What the AI calls would cost on a paid plan, and what was actually spent: $0, because everything runs on free tiers.">
 <h2>Cost per day</h2>
+{% if quota %}<p>Model calls today (free tier, the day resets at midnight Pacific): <strong>{{ quota.total }}</strong>{% if quota.calls %}
+({% for k, n in quota.calls.items() %}{{ k }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}.
+{% if quota.limited %}<span class="bad">Free-tier limit reached today: new entries are paused until it resets; exits and stops keep working.</span>
+{% elif quota.blocks %}<span class="mut">Short rate-limit pauses today: {% for k, n in quota.blocks.items() %}{{ k }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}.</span>
+{% else %}<span class="ok">Within the free-tier limits.</span>{% endif %}</p>{% endif %}
 {% if costs %}<div class="tw"><table><tr><th>Day (UTC)</th><th>Model calls</th><th>Tokens in / out</th><th>Paid-tier equivalent</th><th>Actual spend</th></tr>
 {% for c in costs %}<tr><td>{{ c.day }}</td><td class="n">{{ c.calls }}</td><td class="n">{{ c.input_tokens }} / {{ c.output_tokens }}</td><td class="n">{{ c.paid_equivalent_usd|money }}</td><td class="n">{{ (c.actual_usd + c.hosting_usd)|money }}</td></tr>{% endfor %}
 </table></div>{% else %}<p class="empty">No model calls yet.</p>{% endif %}
