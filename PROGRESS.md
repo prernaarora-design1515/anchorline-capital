@@ -1,6 +1,6 @@
 # Progress
 
-## Hardening and evaluator readiness - 2026-12-13 (in progress)
+## Hardening and evaluator readiness - 2026-12-13/14
 
 Submission deadline moved to **16 Dec 2026** (pilot window unchanged: 14-18 Dec, US open Mon 14 Dec
 20:00 IST). Hard rule: free tiers only (Neon free, Vercel Hobby, Gemini free tier, GitHub Actions).
@@ -8,13 +8,14 @@ Submission deadline moved to **16 Dec 2026** (pilot window unchanged: 14-18 Dec,
 | Step | Status |
 |---|---|
 | Docs: new deadline, no paid hosting | done |
-| 1. Ticks + lease + GitHub Actions + PC standby | **code done, tested** (8 new tests; lease renewed during a tick, a runner that loses it stops before the next job). Migration 0008 (`ticks`) applied to Neon. **Push blocked**: the local `gh` token lacks the `workflow` scope (owner runs `gh auth refresh -s workflow`), and Actions secrets are not set yet (`scripts/set-github-secrets.ps1`) |
-| 1c. Schedule gap measurement | **not done**: needs the workflow pushed and running |
+| 1. Ticks + lease + GitHub Actions + PC standby | **live 14 Dec**: pushed (`workflow` scope granted), 15 Actions secrets set, manual run 49222358605 succeeded and reached Neon and Alpaca (standby, because the PC held the lease). The PC worker restarted at 11:18 IST by the old 11 Dec supervisor runs the new code but as *primary* (20 s ticks); safe under the lease, and GitHub takes over within ~3 min if the PC sleeps. A reboot restores PC-as-standby |
+| 1c. Schedule gap measurement | in progress 14 Dec: no scheduled run yet in the first ~10 min after the workflow was added (GitHub can take time to start schedules) |
 | 1d. Staleness alert (15 min in market hours) | done: every dashboard page, `/health`, daily report WORKER UPTIME section |
 | 3. Gemini free tier | Per-model free-tier numbers are only shown inside AI Studio (needs the owner's sign-in); the public rate-limits page lists none for our models; RPD resets at midnight Pacific. Our own caps: triage 200/day, decision 100/day per model, plus a fallback model each. Live replay on 13 Dec: 30 candidates -> 3 batched triage calls (~2.7 s each). Estimated real use: under 30 calls/day. Quota hit -> new entries pause, exits unaffected, shown on the Operator page and in the report |
 | 4. Freshness | snapshot job every 5 min in market hours, hourly otherwise (cause of the stale 12 Dec time: snapshots were only taken inside the trading cycle); banner shows the real snapshot time and the last worker run; ages clamped at 0; footer from `SUBMITTED_ON` / `mark-submitted` (now "Ready for assessment") |
 | 4. Dashboard vs Alpaca | grading account read-only: equity $100,000, cash $100,000, 0 positions, 0 orders ever, shorting **disabled**; dashboard shows the same |
 | 5. Email | schedule checked against Alpaca's calendar: daily report due 19:00 IST on 14, 15, 16, 17, 18 Dec (and catch-up until the end of the US day); wrap-up 19 Dec 02:50 IST. 92 ignored emails reviewed: 0 from squad_1 (13 from squad_2, 13 other pg27 addresses, the rest outside senders). Spoof test: genuine squad_1 accepted; 9 spoofs rejected (no header, unaligned DKIM, dkim=fail, forged non-Google header, forged pass below a real fail, spf=fail, lookalike domain, display-name trick, other squad member). **Sample report to a test address: waiting for the address** |
+| 7. Final verification (14 Dec) | Vercel production redeployed from `dad4b7e` (ignored build step restored to `exit 0`); `/`, `/operator`, `/family`, `/summary`, `/evaluate`, `/health` return 200 signed out; `/health` ok, last tick 20 s old; banner shows the 11:22 IST snapshot; footer "Ready for assessment"; 375 px phone view has no sideways scroll; full test suite passes |
 | 6. Evaluator material | `/evaluate` page, `EVALUATION.md`, client order IDs per trade, today line on Summary; history secret scan 0 findings; `.claude/launch.json` holds nothing sensitive |
 | 2. Rehearsal | Part A done (local rehearsal database, never Neon): real ingest + real Gemini triage on live news, decisions stored with links; no candidate reached the decision stage on weekend news. Start guard: new drill test proves production cannot buy before 14 Dec 09:45 ET. **Part B (tiny DEV order, stop, sell, learning) not done: no DEV paper keys in `.env`, market closed until Mon** |
 
