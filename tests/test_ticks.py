@@ -128,3 +128,27 @@ def test_last_tick_ignores_standby_ticks():
     clock.advance(minutes=3)
     sched(sf, clock, {}, "gh:2").tick()  # standby: a still holds the lease
     assert last_tick(sf) == t0
+
+
+def test_standby_ticks_every_2_min_in_market_phases_while_github_is_silent():
+    from anchorline.scheduler.worker import STANDBY_GRACE, standby_grace
+
+    now = datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc)
+    assert standby_grace(True, None, now) == 120  # GitHub never seen
+    assert standby_grace(True, now - timedelta(minutes=25), now) == 120  # GitHub silent for 25 min
+    assert standby_grace(True, now - timedelta(minutes=6), now) == STANDBY_GRACE["active"]  # GitHub alive: wait politely
+    assert standby_grace(False, None, now) == STANDBY_GRACE["overnight"]  # overnight unchanged (lets Neon sleep)
+
+
+def test_primary_last_seen_counts_any_github_tick_including_standby():
+    from anchorline.scheduler.worker import primary_last_seen
+
+    sf = make_db()
+    t0 = datetime(2026, 12, 14, 14, 0, tzinfo=timezone.utc)
+    assert primary_last_seen(sf) is None
+    with sf() as s:
+        s.add(Tick(started_at=t0, finished_at=t0, runner="pc-HOST", holder="h", phase="session", standby=False, ran={}))
+        s.add(Tick(started_at=t0 + timedelta(minutes=1), finished_at=t0, runner="github-actions", holder="g",
+                   phase="session", standby=True, ran={}))
+        s.commit()
+    assert primary_last_seen(sf) == t0 + timedelta(minutes=1)

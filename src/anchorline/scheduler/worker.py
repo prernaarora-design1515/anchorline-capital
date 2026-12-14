@@ -113,6 +113,31 @@ def run_tick(settings: WorkerSettings, *, runner: str = "tick", live: Any = None
 # Standby (the PC): tick only when no other runner has ticked for this long. Overnight GitHub ticks every
 # 30 min, so the PC waits longer there; this also lets the free database sleep between ticks.
 STANDBY_GRACE = {"active": 420, "overnight": 2400}
+# When the primary runner (GitHub Actions) has not been seen at all for a while (its schedule can be delayed
+# or not started yet), the PC stops waiting politely and ticks every 2 minutes in active phases. The lease
+# and job_runs keys still prevent any double work, and as soon as GitHub ticks again the PC falls back.
+STANDBY_GRACE_ALONE = {"active": 120, "overnight": 2400}
+PRIMARY_RUNNER = "github-actions"
+PRIMARY_SILENT_AFTER = 1200  # seconds without any tick record from the primary
+STANDBY_RECHECK = 300
+
+
+def standby_grace(active: bool, primary_last, now) -> int:
+    """Seconds the standby waits after the last tick before it ticks itself."""
+    alone = primary_last is None or (now - primary_last).total_seconds() >= PRIMARY_SILENT_AFTER
+    return (STANDBY_GRACE_ALONE if alone else STANDBY_GRACE)["active" if active else "overnight"]
+
+
+def primary_last_seen(session_factory, runner: str = PRIMARY_RUNNER):
+    """Start time of the latest tick record (standby or not) from the primary runner: proof its schedule runs."""
+    from sqlalchemy import select
+
+    from anchorline.db.models import Tick
+    from anchorline.timeutil import ensure_utc
+
+    with session_factory() as s:
+        t = s.scalar(select(Tick.started_at).where(Tick.runner == runner).order_by(Tick.started_at.desc()).limit(1))
+    return ensure_utc(t) if t else None
 ACTIVE_PHASES = ("premarket", "opening_wait", "session", "closing", "after_close", "calendar_unknown")
 
 
@@ -171,14 +196,18 @@ def run_worker(settings: WorkerSettings, *, interval_seconds: float = 20, stop: 
                 due = True
                 if standby:
                     sched._touch_file()  # the watchdog sees we are alive even while we wait
-                    grace = STANDBY_GRACE["active" if sched.current_phase() in ACTIVE_PHASES else "overnight"]
                     now = utcnow()
                     if next_check is not None and now < next_check:
                         due = False
                     else:
+                        grace = standby_grace(sched.current_phase() in ACTIVE_PHASES,
+                                              primary_last_seen(session_factory), now)
                         last = last_tick(session_factory)
                         due = last is None or (now - last).total_seconds() >= grace
-                        next_check = None if due else last + timedelta(seconds=grace)
+                        # re-look at least every 5 min, so a phase change (overnight -> premarket) or the
+                        # primary going silent is noticed quickly
+                        next_check = None if due else min(last + timedelta(seconds=grace),
+                                                          now + timedelta(seconds=STANDBY_RECHECK))
                 if due:
                     rep = sched.tick()
                     log.info("tick", phase=rep.phase, standby=rep.standby,
