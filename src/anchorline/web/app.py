@@ -140,9 +140,11 @@ def _common(s) -> dict:
     start = cfg.pilot_starting_equity if cfg else 100_000.0
     acct = data.account(s, start)
     opn = data.open_positions(s, acct) if acct.get("available") else data.open_positions(s, {})
-    return {"acct": acct, "open": opn, "n_open": len(opn), "n_done": data.completed_count(s),
-            "health": data.health(s), "updated": acct.get("as_of"), "start": start, "cfg": cfg,
-            "submission": data.submission(s, cfg)}
+    c = {"acct": acct, "open": opn, "n_open": len(opn), "n_done": data.completed_count(s),
+         "health": data.health(s), "updated": acct.get("as_of"), "start": start, "cfg": cfg,
+         "submission": data.submission(s, cfg)}
+    c["ticker"] = data.ticker(s, c)
+    return c
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -150,11 +152,16 @@ def index() -> HTMLResponse:
     return _page("index", lambda s: {**_common(s), "title": "Home"})
 
 
-@app.get("/summary", response_class=HTMLResponse)
-def summary() -> HTMLResponse:
+@app.get("/founder", response_class=HTMLResponse)
+def founder() -> HTMLResponse:
     from anchorline.web import data
 
-    return _page("summary", lambda s: {**_common(s), "title": "Summary", "today": data.today_line(s)})
+    return _page("summary", lambda s: {**_common(s), "title": "Founder", "today": data.today_line(s)})
+
+
+@app.get("/summary", response_class=HTMLResponse)
+def summary() -> HTMLResponse:
+    return founder()  # old address, kept so earlier links still work
 
 
 @app.get("/family", response_class=HTMLResponse)
@@ -214,4 +221,4 @@ def karthik() -> HTMLResponse:
 
 @app.get("/anand", response_class=HTMLResponse)
 def anand() -> HTMLResponse:
-    return summary()
+    return founder()

@@ -94,7 +94,7 @@ other squad members are rejected (tested). Rejected mail is logged without subje
 can switch to a live account, reveal secrets or add report recipients; every change must stay inside
 the same hard bounds as the code.
 
-## Testing it as Karthik
+## Testing it as the operator
 Send from the squad address to the system's address. Expected behaviour:
 
 | Email | What the system should do |

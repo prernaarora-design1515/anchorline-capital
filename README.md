@@ -33,7 +33,7 @@ Assessor? Start with [EVALUATION.md](EVALUATION.md) or the dashboard's `/evaluat
                                    | SELECT only (read-only role, pooled host)
  +---------------------------------v---------------------------------+
  | DASHBOARD (Vercel Hobby, FastAPI, server-rendered, no secrets)    |
- |  /operator (Karthik)  /family (1/14 share)  /summary (Mr Anand)   |
+ |  /operator           /family (1/14 share)  /founder               |
  +-------------------------------------------------------------------+
 ```
 
@@ -249,10 +249,10 @@ failure drills, a 5-day replay of 14-18 Dec with fake time (`tests/test_replay_w
 checks and a secret scan of the whole history (`python scripts/scan_secrets.py --history`).
 
 ## Dashboard (M8)
-Server-rendered, read-only, no login. `/` links to three views: `/operator` (Karthik: trades with news
+Server-rendered, read-only, no login. `/` links to three views: `/operator` (Operator: trades with news
 links, ideas not taken, positions, equity vs SPY, source trust and its history, outcomes by event,
 policy changes, email log, health, cost per day), `/family` (one family's 1/14 share in plain language,
-configurable), `/summary` (Mr Anand: one screen). It reads only the database, so it still shows the last
+configurable), `/founder` (Founder: one screen; `/summary` still works). It reads only the database, so it still shows the last
 stored data when Alpaca is down. No keys, account ids or email addresses are shown. Preview locally:
 `.venv\Scripts\python.exe scripts\preview_dashboard.py` then open http://127.0.0.1:8765.
 

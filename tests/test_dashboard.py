@@ -17,7 +17,7 @@ from newshelp import make_db
 from sighelp import seed_sources
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
-PAGES = ["/", "/operator", "/family", "/summary", "/karthik", "/anand", "/evaluate"]
+PAGES = ["/", "/operator", "/family", "/founder", "/summary", "/karthik", "/anand", "/evaluate"]
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 
 
@@ -248,3 +248,54 @@ def test_operator_trade_shows_alpaca_client_order_id(client):
 def test_summary_says_what_the_system_did_today(client):
     t = client(populated()).get("/summary").text
     assert "Today (" in t and "news item(s)" in t and "trade idea(s)" in t
+
+
+def test_tabs_are_operator_family_founder_without_personal_names(client):
+    t = client(populated()).get("/").text
+    nav = t[t.index('<nav class="nav"'):t.index("</nav>")]
+    for label, href in (("Operator", "/operator"), ("Family", "/family"), ("Founder", "/founder")):
+        assert f'<a href="{href}">{label}</a>' in nav
+    for page in PAGES:
+        body = client(populated()).get(page).text
+        assert "Karthik" not in body and "Anand" not in body
+
+
+def test_founder_page_and_old_summary_address_show_the_same_view(client):
+    sf = populated()
+    a, b = client(sf).get("/founder"), client(sf).get("/summary")
+    assert a.status_code == b.status_code == 200
+    assert "The fund on one screen" in a.text and "The fund on one screen" in b.text
+
+
+def test_ticker_shows_market_countdown_account_positions_and_news(client):
+    from anchorline.web import data
+
+    sf = populated()
+    with sf() as s:
+        hb = s.get(Heartbeat, "worker")
+        if hb is None:
+            hb = Heartbeat(component="worker", last_beat_at=NOW, details={})
+            s.add(hb)
+        opens = NOW + timedelta(hours=2)
+        hb.details = {**(hb.details or {}), "sessions": [[opens.isoformat(), (opens + timedelta(hours=6, minutes=30)).isoformat()]]}
+        s.commit()
+        c = {"acct": data.account(s, 100_000.0), "n_done": 3}
+        c["open"] = data.open_positions(s, c["acct"])
+        items = data.ticker(s, c, now=NOW)
+    keys = [x["k"] for x in items]
+    assert keys[0] == "US market" and "Closed, opens" in items[0]["v"] and "(in 2h 00m)" in items[0]["v"]
+    assert "Trades completed" in keys and any(x["v"] == "3 of 20" for x in items)
+    assert "Next daily report" in keys
+    assert any(k.startswith("News") and x.get("href", "").startswith("https://") for k, x in zip(keys, items))
+    assert all(not EMAIL_RE.search(str(x["v"])) for x in items)
+    page = client(sf).get("/").text
+    assert 'class="ticker"' in page and "US market" in page
+
+
+def test_home_hero_is_short_with_key_figures(client):
+    t = client(populated()).get("/").text
+    hero = t[t.index('<section class="hero">'):t.index("</section>")]
+    lead = re.search(r'<p class="lead">(.*?)</p>', hero, re.S).group(1)
+    assert len(lead.split()) <= 25
+    for k in ("portfolio value", "return since start", "trades completed, target 20"):
+        assert k in hero

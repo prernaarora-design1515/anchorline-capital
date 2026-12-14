@@ -413,7 +413,7 @@ def evaluate(s: Session, acct: dict[str, Any], start: float, now: datetime | Non
         ("Paper account only", "Enforced",
          "The worker refuses to start unless the trading URL is Alpaca's paper endpoint.", "/health"),
         ("Every position opened on a specific, linkable news event",
-         "No trades yet" if not n else f"{len(linked)} of {n} trades have a news link", "Operator view, Trades", "/operator"),
+         "No trades yet" if not n else f"{len(linked)} of {n} trades have a news link", "Operator page, Trades", "/operator"),
         ("Sold within 3 trading days (entry day = day 1)",
          "No trades yet" if not closed else (f"{len(closed) - len(late)} of {len(closed)} closed on time"),
          "Each trade shows its planned exit and deadline.", "/operator"),
@@ -426,15 +426,82 @@ def evaluate(s: Session, acct: dict[str, Any], start: float, now: datetime | Non
         ("At least 20 completed trades by 18 Dec (never forced)", f"{len(closed)} of 20",
          "Completed = opened and closed.", "/operator"),
         ("Every trade has a stored reason: headline, source, URL, time, thesis, planned exit",
-         "No trades yet" if not n else f"{len(reasoned)} of {n} complete", "Operator view, Trades", "/operator"),
+         "No trades yet" if not n else f"{len(reasoned)} of {n} complete", "Operator page, Trades", "/operator"),
         ("All positions closed before the final close on 18 Dec", "Scheduled" if now.date().isoformat() < "2026-12-19" else
          ("Done" if not pos else f"{len(pos)} still open"), "New entries stop at 12:00 ET on 18 Dec; everything is sold from 15:30 ET.", "/summary"),
         ("No human input; recovers after a crash or restart",
          "Running" if lv["worker_ok"] else "Worker quiet", f"Runs every 5 minutes on GitHub Actions; last run {lv['last_tick_at'] or '-'} UTC.", "/health"),
         ("Daily email report", f"{reports} sent", "Sent about 19:00 IST each trading day, including quiet days.", "/operator"),
         ("Obeys condition changes from the authorised squad email", f"{email_changes} change(s) applied",
-         "Operator view, Policy versions and Email log.", "/operator"),
-        ("Learns which sources to trust", f"{trust_n} trust update(s)", "Operator view, Source trust.", "/operator"),
+         "Operator page, Policy versions and Email log.", "/operator"),
+        ("Learns which sources to trust", f"{trust_n} trust update(s)", "Operator page, Source trust.", "/operator"),
         ("Live dashboard", "Live", "This site: read-only, no login.", "/"),
     ]
     return [{"req": r, "status": st, "evidence": ev, "href": h} for r, st, ev, h in rows]
+
+
+IST_TZ = "Asia/Kolkata"
+
+
+def _span(sec: float) -> str:
+    m = max(0, int(sec // 60))
+    d, rem = divmod(m, 1440)
+    h, mm = divmod(rem, 60)
+    return f"{d}d {h}h" if d else (f"{h}h {mm:02d}m" if h else f"{mm}m")
+
+
+def ticker(s: Session, c: dict[str, Any], now: datetime | None = None) -> list[dict[str, Any]]:
+    """The scrolling strip at the top of every page: market status with a countdown, the account, open
+    positions with their move since entry, progress to 20 trades, the next daily report and the latest
+    news the system read. Read-only and cheap (two small queries); never shows ids or addresses."""
+    from zoneinfo import ZoneInfo
+
+    now = now or utcnow()
+    ist = ZoneInfo(IST_TZ)
+    out: list[dict[str, Any]] = []
+    hb = s.get(Heartbeat, "worker")
+    sess = []
+    for o, cl in ((hb.details or {}).get("sessions") or []) if hb else []:
+        try:
+            sess.append((ensure_utc(datetime.fromisoformat(o)), ensure_utc(datetime.fromisoformat(cl))))
+        except (TypeError, ValueError):
+            continue
+    cur = next(((o, cl) for o, cl in sess if o <= now < cl), None)
+    nxt = next(((o, cl) for o, cl in sess if o > now), None)
+    if cur:
+        out.append({"k": "US market", "v": f"Open, closes {cur[1].astimezone(ist):%H:%M} IST (in {_span((cur[1] - now).total_seconds())})", "cls": "up"})
+    elif nxt:
+        out.append({"k": "US market", "v": f"Closed, opens {nxt[0].astimezone(ist):%a %H:%M} IST (in {_span((nxt[0] - now).total_seconds())})", "cls": ""})
+    a = c.get("acct") or {}
+    if a.get("available"):
+        out.append({"k": "Portfolio", "v": f"${a['equity']:,.0f}", "cls": ""})
+        if a.get("today_pct") is not None:
+            p = a["today_pct"] * 100
+            out.append({"k": "Today", "v": f"{p:+.2f}%", "cls": "up" if p > 0 else ("dn" if p < 0 else "")})
+        if a.get("equity"):
+            out.append({"k": "Cash", "v": f"{a['cash'] / a['equity'] * 100:.0f}% of equity (floor 10%)", "cls": ""})
+    for p in c.get("open") or []:
+        q, e, mv = p.get("qty"), p.get("entry_price"), p.get("market_value")
+        if q and e and mv:
+            r = (mv / (q * e) - 1) * 100
+            out.append({"k": p["ticker"], "v": f"{r:+.2f}% since entry, sell by {p.get('deadline') or '-'}",
+                        "cls": "up" if r > 0 else ("dn" if r < 0 else "")})
+        else:
+            out.append({"k": p["ticker"], "v": p.get("status") or "open", "cls": ""})
+    out.append({"k": "Trades completed", "v": f"{c.get('n_done', 0)} of 20", "cls": ""})
+    for o, _ in sess:
+        r = o.astimezone(ist).replace(hour=19, minute=0, second=0, microsecond=0)
+        if r > now:
+            out.append({"k": "Next daily report", "v": f"{r:%a %d %b} 19:00 IST", "cls": ""})
+            break
+    try:
+        news = s.scalars(select(NewsItem).where(NewsItem.status == "accepted", NewsItem.scope == "company")
+                         .order_by(desc(NewsItem.published_at)).limit(3)).all()
+    except Exception:  # noqa: BLE001 - an older database without these columns
+        news = []
+    for n in news:
+        syms = ((n.tickers or {}).get("symbols") or [])[:2]
+        h = (n.headline or "").strip()
+        out.append({"k": "News" + (f" {'/'.join(syms)}" if syms else ""), "v": h[:90] + ("..." if len(h) > 90 else ""),
+                    "cls": "", "href": n.url})
+    return out
