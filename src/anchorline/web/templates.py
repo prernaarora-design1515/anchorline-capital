@@ -239,7 +239,7 @@ last heartbeat {{ health.heartbeat_at|when }}{% if health.phase %}, phase {{ hea
 {% if costs %}<div class="tw"><table><tr><th>Day (UTC)</th><th>Model calls</th><th>Tokens in / out</th><th>Paid-tier equivalent</th><th>Actual spend</th></tr>
 {% for c in costs %}<tr><td>{{ c.day }}</td><td class="n">{{ c.calls }}</td><td class="n">{{ c.input_tokens }} / {{ c.output_tokens }}</td><td class="n">{{ c.paid_equivalent_usd|money }}</td><td class="n">{{ (c.actual_usd + c.hosting_usd)|money }}</td></tr>{% endfor %}
 </table></div>{% else %}<p class="empty">No model calls yet.</p>{% endif %}
-<p class="mut">Actual spend is $0: Gemini free tier (no billing), Neon free plan, Vercel Hobby, worker on the student's own PC.</p>
+<p class="mut">Actual spend is $0: Gemini free tier (no billing), Neon free plan, Vercel Hobby, worker ticks on GitHub Actions (free on a public repository) with the student's PC as backup.</p>
 </section>
 {% endblock %}"""
 

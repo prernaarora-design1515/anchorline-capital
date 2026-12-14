@@ -5,9 +5,9 @@ An unattended system that reads public US market news and filings, trades an Alp
 trust, and serves a read-only dashboard. Graded on what it does from 14 to 18 December 2026.
 *Paper-trading learning exercise with simulated money. Not investment advice.*
 
-Status: **M0-M10 built** (524 tests). What is live-verified, integration-tested or only mock-tested, and
-what still needs the owner's approval, is in [PROGRESS.md](PROGRESS.md) and
-[docs/SUBMISSION_READINESS.md](docs/SUBMISSION_READINESS.md).
+Status: **built, deployed and live for the pilot window** (683 automated tests). What is live-verified,
+integration-tested or only mock-tested is in [PROGRESS.md](PROGRESS.md).
+[docs/SUBMISSION_READINESS.md](docs/SUBMISSION_READINESS.md) is the 10 Dec audit and go-live record.
 
 Assessor? Start with [EVALUATION.md](EVALUATION.md) or the dashboard's `/evaluate` page.
 
@@ -182,8 +182,10 @@ app.py           Vercel entrypoint
 `anchorline_ro` role for the dashboard (pooled host, `NullPool`). The worker uses the direct host because
 session advisory locks do not work through a transaction pooler.
 
-**Worker (own PC).** `powershell -ExecutionPolicy Bypass -File scripts\windows\install-worker-task.ps1`
-registers a logon task that runs `supervise` and restarts it. Keep the PC plugged in, awake and online.
+**Worker.** Primary: `.github/workflows/tick.yml` on GitHub Actions. Backup: the PC, where
+`scripts\windows\install-worker-task-startup.ps1` (administrator, once) registers a startup task that runs
+`supervise`, which runs `worker --standby`. The standby ticks only when no runner has ticked recently (every
+2 min in market phases while GitHub's schedule is silent). Keep the PC plugged in and online.
 
 **Dashboard (Vercel).**
 1. Import the repo. Vercel detects FastAPI from `app.py` and installs only the base dependencies in `pyproject.toml`.

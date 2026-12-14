@@ -59,7 +59,7 @@ resize or reject every order.
                          |  read/write
                  Neon Postgres (free)
                          |  SELECT only (read-only role)
-  DASHBOARD (Vercel Hobby): / . /operator . /family . /summary . /evaluate . /health
+  DASHBOARD (Vercel Hobby): / . /operator . /family . /founder . /evaluate . /health
 ```
 Every tick does only the work that is due and exits. Job runs are keyed by time bucket, orders by a
 deterministic client order ID, so a crash, a restart or a second runner can never repeat work or

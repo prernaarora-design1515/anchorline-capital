@@ -1,5 +1,10 @@
 # Submission readiness report (2026-12-10)
 
+> **Historical record.** Written on 10 Dec, before go-live. Every owner action in section 3 was completed
+> by 14 Dec (go-live notes in the last section; shorting disabled, release-check 13/13 PASS on 14 Dec). The
+> deadline later moved to 16 Dec and the worker moved to GitHub Actions ticks with the PC as standby. For the
+> current state see [EVALUATION.md](../EVALUATION.md) and [PROGRESS.md](../PROGRESS.md).
+
 **Verdict: the code is complete and tested; the system is NOT yet ready to submit.** Six owner actions
 remain (section 3). Two of them are blockers for the grade: the account's shorting setting and a real
 dry-run session. All of them fit before the 13 Dec deadline.

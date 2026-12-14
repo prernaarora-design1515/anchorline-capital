@@ -4,7 +4,7 @@ Every step that changes an account, sends mail or publishes something is done **
 Claude only after the owner's explicit yes). Nothing here places an order.
 Run all commands from the repo folder as `.\.venv\Scripts\python.exe -m anchorline.cli <command>`.
 
-## A. Before 13 Dec (submission day)
+## A. Before go-live (done 11 Dec)
 
 | # | Step | Command / where | Verified by |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Run all commands from the repo folder as `.\.venv\Scripts\python.exe -m anchorli
 | A7 | Make the GitHub repo accessible to graders (public, or add them as collaborators) | GitHub settings | open the link while signed out |
 | A8 | Submit the form (checklist below) | form | |
 
-## B. 13 Dec, after submitting, before the window
+## B. Go-live, before the window (done 11-14 Dec)
 
 | # | Step | Command | Verified by |
 |---|---|---|---|
@@ -45,5 +45,5 @@ risk engine's entry window is closed; exits still run.
 | GitHub repo link | `https://github.com/<owner>/anchorline-capital` | open while signed out (or as a grader account) |
 
 ## D. During the window (no human input)
-Nothing to do. If you look: dashboard `/summary` for health. The worker emails `REPORT_RECIPIENTS`
+Nothing to do. If you look: dashboard `/founder` for health. The worker emails `REPORT_RECIPIENTS`
 if it restarts itself. Do not edit `.env` or the database during the window.

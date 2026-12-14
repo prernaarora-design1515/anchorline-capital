@@ -120,11 +120,11 @@ about 500 messages a day; we send a few.
 | Part | Where | Why |
 |---|---|---|
 | Dashboard | **Vercel Hobby** (free) | The submission form needs a Vercel link. Only `DATABASE_URL_READONLY` is set there. |
-| Worker (scheduler, trading, email) | **Your own PC**, always on during 14-18 Dec | Every always-on cloud option we checked needs a card or billing account (Oracle, Google Cloud, Koyeb, Fly.io) or goes to sleep. |
+| Worker (scheduler, trading, email) | **GitHub Actions** ticks (free on a public repository), with **your PC as hot standby** | Every always-on cloud option we checked needs a card or billing account (Oracle, Google Cloud, Koyeb, Fly.io) or goes to sleep. A database lease means only one runner works at a time. |
 | Database | Neon free | Shared by both. |
 
-The worker must run during the US session, 20:00-02:30 IST, every trading day from 14 to 18 Dec.
-That means the PC stays on, plugged in, connected, and does not sleep.
+Ticks must run during the US session, 20:00-02:30 IST, every trading day from 14 to 18 Dec. GitHub's
+schedule is best effort, so keep the PC on, plugged in and connected as the backup.
 
 **Run the worker on the PC (M4).** Once `anchorline check-env --require worker` says ready:
 

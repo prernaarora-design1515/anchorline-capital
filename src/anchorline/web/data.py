@@ -420,7 +420,7 @@ def evaluate(s: Session, acct: dict[str, Any], start: float, now: datetime | Non
         ("No stock above 10% of equity (new positions 8% or less)",
          f"Largest holding now {biggest / eq:.1%} of equity" if eq else "-", "Checked by the risk engine before every order.", "/operator"),
         ("Never out of cash; keep a 10% cash floor",
-         "-" if cash is None else f"Cash now {cash / eq:.0%} of equity", "Cash, not margin, is checked, counting open buy orders.", "/summary"),
+         "-" if cash is None else f"Cash now {cash / eq:.0%} of equity", "Cash, not margin, is checked, counting open buy orders.", "/founder"),
         ("Long only: no shorting, margin, options or crypto", "Enforced",
          "Only US stocks are bought; sells never exceed shares held.", "/operator"),
         ("At least 20 completed trades by 18 Dec (never forced)", f"{len(closed)} of 20",
@@ -428,7 +428,7 @@ def evaluate(s: Session, acct: dict[str, Any], start: float, now: datetime | Non
         ("Every trade has a stored reason: headline, source, URL, time, thesis, planned exit",
          "No trades yet" if not n else f"{len(reasoned)} of {n} complete", "Operator page, Trades", "/operator"),
         ("All positions closed before the final close on 18 Dec", "Scheduled" if now.date().isoformat() < "2026-12-19" else
-         ("Done" if not pos else f"{len(pos)} still open"), "New entries stop at 12:00 ET on 18 Dec; everything is sold from 15:30 ET.", "/summary"),
+         ("Done" if not pos else f"{len(pos)} still open"), "New entries stop at 12:00 ET on 18 Dec; everything is sold from 15:30 ET.", "/founder"),
         ("No human input; recovers after a crash or restart",
          "Running" if lv["worker_ok"] else "Worker quiet", f"Runs every 5 minutes on GitHub Actions; last run {lv['last_tick_at'] or '-'} UTC.", "/health"),
         ("Daily email report", f"{reports} sent", "Sent about 19:00 IST each trading day, including quiet days.", "/operator"),
