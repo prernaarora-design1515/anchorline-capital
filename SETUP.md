@@ -123,8 +123,8 @@ about 500 messages a day; we send a few.
 | Worker (scheduler, trading, email) | **GitHub Actions** ticks (free on a public repository), with **your PC as hot standby** | Every always-on cloud option we checked needs a card or billing account (Oracle, Google Cloud, Koyeb, Fly.io) or goes to sleep. A database lease means only one runner works at a time. |
 | Database | Neon free | Shared by both. |
 
-Ticks must run during the US session, 20:00-02:30 IST, every trading day from 14 to 18 Dec. GitHub's
-schedule is best effort, so keep the PC on, plugged in and connected as the backup.
+Ticks must run during the US session, 20:00-02:30 IST, every trading day from 14 to 18 Dec. The GitHub
+Actions loop does not depend on GitHub's cron or on the PC; the PC is only an optional backup.
 
 **Run the worker on the PC (M4).** Once `anchorline check-env --require worker` says ready:
 

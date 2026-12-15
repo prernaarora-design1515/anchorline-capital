@@ -1,27 +1,32 @@
-# Anchorline worker tick: runs all due work once (ingest, inbox, exits, snapshot, decisions, reports) and exits.
-# Free for public repositories. Market hours come from Alpaca's clock/calendar inside the tick, not from this
-# schedule; the schedule only sets how often we look. A database lease means this and the PC standby can
-# never work at the same time. Secrets live in GitHub Actions secrets, never in the repository.
+# Anchorline worker: runs all due work (ingest, inbox, exits, snapshot, decisions, reports) on GitHub's
+# servers, so the pilot never depends on the student's PC. Free for public repositories.
+#
+# Why a loop and not one tick per cron run: GitHub's cron is best effort and on 14 Dec it did not fire at all
+# during the US session. So each run (1) first queues its own successor with workflow_dispatch (GITHUB_TOKEN may
+# trigger workflow_dispatch; the concurrency group keeps exactly one waiting), then (2) ticks every 2 min in
+# market phases and every 15 min overnight for 5.5 hours (job limit: 6 hours). When it ends, the queued run
+# starts at once: ticks continue around the clock. The rare cron below only restarts the chain if it ever breaks.
+# A database lease means this and the PC standby never work at the same time. Market hours come from Alpaca's
+# calendar inside each tick. Secrets live in GitHub Actions secrets, never in the repository.
 name: tick
 
 on:
-  schedule:
-    - cron: "2-59/5 13-22 * * 1-5"   # Mon-Fri 08:00-17:59 ET (December, UTC-5): every 5 min
-    - cron: "17,47 0-12,23 * * *"     # every day, overnight: every 30 min (inbox, catch-up, snapshot)
-    - cron: "17,47 13-22 * * 0,6"     # weekends, daytime: every 30 min
   workflow_dispatch: {}
+  schedule:
+    - cron: "11 */2 * * *"   # every 2 hours: restarts the chain if it ever stops (normally a no-op queue)
 
 concurrency:
   group: anchorline-tick
-  cancel-in-progress: false   # never kill a tick mid-way; a queued one waits its turn
+  cancel-in-progress: false   # never kill a running loop; one newer run waits its turn
 
 permissions:
   contents: read
+  actions: write   # to queue the next run of this workflow
 
 jobs:
   tick:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 350
     env:
       ENVIRONMENT: ${{ secrets.ENVIRONMENT }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -39,6 +44,15 @@ jobs:
       KILL_SWITCH: ${{ secrets.KILL_SWITCH }}
       TRADING_START_DATE: ${{ secrets.TRADING_START_DATE }}
     steps:
+      - name: Queue the next run (keeps the chain going; stops after the pilot)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%Y%m%d)" -le 20261219 ]; then
+            gh workflow run tick.yml --ref main -R "${{ github.repository }}"
+          else
+            echo "Pilot over: not queueing another run."
+          fi
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
@@ -47,5 +61,5 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install
         run: pip install --disable-pip-version-check -q ".[worker]"
-      - name: Tick
-        run: python -m anchorline.cli tick --runner github-actions
+      - name: Tick loop (5.5 hours)
+        run: python -m anchorline.cli loop --minutes 330 --runner github-actions

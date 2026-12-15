@@ -110,6 +110,65 @@ def run_tick(settings: WorkerSettings, *, runner: str = "tick", live: Any = None
         engine.dispose()
 
 
+# Loop mode (GitHub Actions): one job stays alive for most of its 6-hour limit and ticks on its own clock,
+# so it does not depend on GitHub's best-effort cron. The workflow queues its own successor when it starts,
+# so runs chain around the clock. Overnight it ticks rarely so the free database can sleep.
+LOOP_ACTIVE_SECONDS = 120
+LOOP_IDLE_SECONDS = 900
+
+
+def loop_interval(phase_name: str) -> int:
+    return LOOP_ACTIVE_SECONDS if phase_name in ACTIVE_PHASES else LOOP_IDLE_SECONDS
+
+
+def run_loop(settings: WorkerSettings, *, minutes: float, runner: str = "github-actions", live: Any = None,
+             sleep=None, clock=None) -> int:
+    """Tick repeatedly until `minutes` have passed, releasing the lease after every tick (so the PC standby or
+    another runner can take over the moment this one stops). One failing tick never ends the loop."""
+    import time as _time
+
+    from anchorline.db.engine import make_engine, make_session_factory
+
+    assert_paper(settings.alpaca_base_url, paper_flag=True)
+    sleep = sleep or _time.sleep
+    clock = clock or _time.monotonic
+    engine = make_engine(settings.sqlalchemy_url)
+    sched = build_scheduler(settings, make_session_factory(engine), live=live, runner=runner)
+    end = clock() + minutes * 60
+    n = errors = 0
+    try:
+        while True:
+            ph = "calendar_unknown"
+            try:
+                rep = sched.tick()
+                ph = rep.phase or ph
+                n += 1
+                errors += bool(rep.errors)
+                log.info("tick", runner=runner, phase=rep.phase, standby=rep.standby,
+                         ran={o.name: o.status for o in rep.outcomes if o.status != "done_before"})
+            except Exception as e:  # noqa: BLE001 - keep looping; the next tick retries
+                errors += 1
+                log.error("tick_failed", runner=runner, error=type(e).__name__, detail=str(e)[:300])
+                try:
+                    ph = sched.current_phase()
+                except Exception:  # noqa: BLE001
+                    pass
+            finally:
+                try:
+                    sched.release()
+                except Exception:  # noqa: BLE001
+                    pass
+            wait = loop_interval(ph)
+            left = end - clock()
+            if left <= wait:
+                break
+            sleep(wait)
+    finally:
+        engine.dispose()
+    log.info("loop_done", runner=runner, ticks=n, ticks_with_errors=errors)
+    return 0
+
+
 # Standby (the PC): tick only when no other runner has ticked for this long. Overnight GitHub ticks every
 # 30 min, so the PC waits longer there; this also lets the free database sleep between ticks.
 STANDBY_GRACE = {"active": 420, "overnight": 2400}

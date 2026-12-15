@@ -152,3 +152,66 @@ def test_primary_last_seen_counts_any_github_tick_including_standby():
                    phase="session", standby=True, ran={}))
         s.commit()
     assert primary_last_seen(sf) == t0 + timedelta(minutes=1)
+
+
+class _Rep:
+    def __init__(self, phase, errors=()):
+        self.phase, self.standby, self.outcomes, self.errors = phase, False, [], list(errors)
+
+
+class _FakeSched:
+    def __init__(self, phases):
+        self.phases, self.ticks, self.releases = list(phases), 0, 0
+
+    def tick(self):
+        self.ticks += 1
+        p = self.phases.pop(0)
+        if p == "boom":
+            raise RuntimeError("database briefly unreachable")
+        return _Rep(p)
+
+    def release(self):
+        self.releases += 1
+
+    def current_phase(self):
+        return "session"
+
+
+def _run_loop(monkeypatch, phases, minutes):
+    import anchorline.scheduler.worker as w
+
+    fake = _FakeSched(phases)
+    monkeypatch.setattr(w, "build_scheduler", lambda *a, **k: fake)
+    monkeypatch.setattr("anchorline.db.engine.make_engine", lambda url: type("E", (), {"dispose": lambda self: None})())
+    now = [0.0]
+    slept = []
+
+    def sleep(sec):
+        slept.append(sec)
+        now[0] += sec
+
+    settings = type("S", (), {"alpaca_base_url": "https://paper-api.alpaca.markets", "sqlalchemy_url": "sqlite://"})()
+    assert w.run_loop(settings, minutes=minutes, sleep=sleep, clock=lambda: now[0]) == 0
+    return fake, slept
+
+
+def test_loop_ticks_every_2_min_in_market_phases_and_15_min_overnight(monkeypatch):
+    fake, slept = _run_loop(monkeypatch, ["session"] * 4 + ["overnight"] * 3, minutes=40)
+    assert slept[:4] == [120, 120, 120, 120] and set(slept[4:]) == {900}
+    assert fake.releases == fake.ticks  # lease handed back after every tick
+
+
+def test_loop_survives_a_failing_tick_and_stops_at_its_time_budget(monkeypatch):
+    fake, slept = _run_loop(monkeypatch, ["session", "boom", "session", "session", "session", "session"], minutes=9)
+    assert fake.ticks == 5 and sum(slept) <= 9 * 60  # kept going after the error, never past the budget
+
+
+def test_workflow_chains_itself_and_never_depends_on_cron_alone():
+    from pathlib import Path
+
+    y = (Path(__file__).parents[1] / ".github" / "workflows" / "tick.yml").read_text(encoding="utf-8")
+    assert "gh workflow run tick.yml" in y and "actions: write" in y
+    assert "cancel-in-progress: false" in y and "group: anchorline-tick" in y
+    assert "anchorline.cli loop --minutes 330" in y and "timeout-minutes: 350" in y
+    assert y.index("Queue the next run") < y.index("Tick loop")  # successor queued before the long loop starts
+    assert "secrets." in y and "API_SECRET_KEY: ${{ secrets." in y  # secrets only from Actions secrets

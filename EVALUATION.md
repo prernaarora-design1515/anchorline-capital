@@ -24,7 +24,7 @@ resize or reject every order.
 | 7 | Target 20 completed trades, never forced | Pacing reports progress; no rule lowers quality to hit the number | /evaluate: "N of 20" |
 | 8 | Stored, checkable reason per trade | Headline, source, URL, publish time, thesis, planned exit, stop and target stored on the trade | Operator view, Trades |
 | 9 | Everything closed before the final close on 18 Dec | No entries after 12:00 ET on 18 Dec; flatten from 15:30 ET, with retries | Wrap-up email; Summary |
-| 10 | No human input; recovers by itself | Runs as ticks every 5 min on GitHub Actions (free), PC as hot standby, database lease, idempotent jobs and orders | `/health`; WORKER UPTIME in each report |
+| 10 | No human input; recovers by itself | Runs on GitHub Actions (free), independent of the student's PC: a self-chaining loop ticks every 2 min in market hours; the PC is an optional standby; database lease, idempotent jobs and orders | `/health`; WORKER UPTIME in each report |
 | - | Daily email report | About 19:00 IST (08:30 ET) each trading day, quiet days included; exactly once per day | Squad inbox; Operator view, Email log |
 | - | Condition changes by email | Authenticated squad mail becomes a new, bounded policy version | Operator view, Policy versions |
 | - | Learns source trust | Each closed trade updates the trust of its sources versus SPY | Operator view, Source trust and Trust changes |
@@ -52,7 +52,7 @@ resize or reject every order.
 ```
  SEC 8-K / Form 4 . Alpaca-Benzinga news . Fed . BLS . BEA          (public data, read only)
                          |
-  TICK (GitHub Actions every 5 min; the PC as hot standby; one database lease = one runner at a time)
+  TICK LOOP (GitHub Actions, every 2 min in market hours, chains itself; optional PC standby; one database lease = one runner at a time)
    ingest -> rules -> Gemini triage -> Gemini decision -> RISK ENGINE (code) -> executor -> Alpaca PAPER
    inbox (Gmail IMAP) -> sender check -> bounded policy change      reports (Gmail SMTP, exactly once)
    snapshot (5 min in market hours) . learning (trust vs SPY) . market hours from Alpaca's calendar
@@ -108,9 +108,9 @@ Send from the squad address to the system's address. Expected behaviour:
 | The same request from any other address | Ignored and listed as not authorised in the next report; no reply |
 
 ## Known limitations
-- GitHub runs scheduled workflows on a best-effort basis: runs can start late under load, and
-  GitHub disables schedules after 60 days without repository activity (irrelevant for a 5-day pilot).
-  The PC standby fills gaps, and stops at the broker cover the time in between.
+- GitHub's cron is best effort (it did not fire during the 14 Dec session), so the workflow does not rely
+  on it: each run queues its own successor and ticks on its own clock for 5.5 hours. Between two runs there
+  is a gap of about 2 minutes; stops at the broker cover any gap.
 - Free tiers: Gemini free-tier quotas (when used up, no new entries that day; exits never need the
   model); Neon free compute allowance; IEX quotes are thinner than the full market feed.
 - Entries only 09:45-15:30 ET; news outside market hours is acted on in the next session if still fresh.

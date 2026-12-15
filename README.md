@@ -18,7 +18,7 @@ Assessor? Start with [EVALUATION.md](EVALUATION.md) or the dashboard's `/evaluat
    SEC EDGAR 8-K / Form 4 . Alpaca-Benzinga news . Fed . BLS . BEA
                                    |
  +---------------------------------v---------------------------------+
- | WORKER TICK (GitHub Actions every 5 min; PC as hot standby; lease) |
+ | WORKER LOOP (GitHub Actions, self-chaining; PC as hot standby; lease)|
  |                                                                   |
  |  ingest -> rules -> Gemini triage -> Gemini decision -> RISK ENGINE -> executor -> Alpaca PAPER
  |  (dedup,   (cheap,   (free tier,     (free tier,       (pure code,    (bracket      (paper URL
@@ -120,11 +120,13 @@ with the trade that caused it (`anchorline trust-history`).
 ## Assumptions and known limitations
 Full list: [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md), decisions: [docs/DECISIONS.md](docs/DECISIONS.md),
 review: [docs/M9_REVIEW.md](docs/M9_REVIEW.md). The main ones:
-- The worker runs as ticks on GitHub Actions' free schedule (every 5 min in US hours, every 30 min
-  otherwise), with the PC as a hot standby through the same database lease. GitHub runs schedules on a
-  best-effort basis (runs can start late under load), and **disables scheduled workflows after 60 days
-  without repository activity**; neither matters much for a 5-day pilot, and broker-side stops protect
-  positions between ticks. A gap over 15 min in market hours is flagged on the dashboard and in the report.
+- The worker runs on GitHub Actions (free on a public repository) and does not need the student's PC.
+  GitHub's cron is best effort and did not fire during the 14 Dec session, so the workflow no longer relies
+  on it: each run first queues its own successor (`workflow_dispatch`), then ticks every 2 min in market
+  phases and every 15 min overnight for 5.5 hours (the job limit is 6 hours). Runs chain around the clock;
+  a cron every 2 hours only restarts the chain if it ever breaks. The PC is an optional hot standby through
+  the same database lease. Broker-side stops protect positions between ticks, and a gap over 15 min in
+  market hours is flagged on the dashboard and in the report.
 - Free data: IEX quotes are thinner than the consolidated tape; bars come from delayed SIP.
 - Free Gemini tier: if the daily quota runs out, no new entries that day (exits never need the model).
 - Same-domain Workspace mail may lack the authentication header; genuine squad mail would then fail
@@ -148,7 +150,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m anchorline.cli mark-submitted 2026-12-15   # footer: Submitted for assessment
 ```
 
-In production the primary runner is `.github/workflows/tick.yml` (every 5 min in US hours, 30 min otherwise).
+In production the runner is `.github/workflows/tick.yml`: a self-chaining loop (`anchorline loop`) that ticks every 2 min in market phases and every 15 min overnight.
 Its settings come from GitHub Actions secrets (`scripts/set-github-secrets.ps1` copies them from `.env`).
 
 Always run commands as `python -m anchorline.cli ...`: Windows Smart App Control blocks the

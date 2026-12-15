@@ -20,7 +20,7 @@ from anchorline.timeutil import ensure_utc, utcnow
 
 ET_TZ = "America/New_York"
 HEARTBEAT_STALE = timedelta(minutes=5)  # legacy name; liveness() below decides
-# The worker runs as ticks (GitHub Actions every 5 min in US hours, every 30 min overnight; the PC as standby).
+# The worker runs as a GitHub Actions loop (a tick every 2 min in market phases, every 15 min overnight; PC as standby).
 STALE_IN_MARKET = timedelta(minutes=15)   # staleness alert: no tick for 15 min while the US market is open
 STALE_OFF_HOURS = timedelta(minutes=60)  # overnight ticks are every 30 min
 ACTIVE = ("pending_entry", "open", "exiting", "trimming")
@@ -430,7 +430,7 @@ def evaluate(s: Session, acct: dict[str, Any], start: float, now: datetime | Non
         ("All positions closed before the final close on 18 Dec", "Scheduled" if now.date().isoformat() < "2026-12-19" else
          ("Done" if not pos else f"{len(pos)} still open"), "New entries stop at 12:00 ET on 18 Dec; everything is sold from 15:30 ET.", "/founder"),
         ("No human input; recovers after a crash or restart",
-         "Running" if lv["worker_ok"] else "Worker quiet", f"Runs every 5 minutes on GitHub Actions; last run {lv['last_tick_at'] or '-'} UTC.", "/health"),
+         "Running" if lv["worker_ok"] else "Worker quiet", f"Runs every 2 minutes in market hours on GitHub Actions, independent of any PC; last run {lv['last_tick_at'] or '-'} UTC.", "/health"),
         ("Daily email report", f"{reports} sent", "Sent about 19:00 IST each trading day, including quiet days.", "/operator"),
         ("Obeys condition changes from the authorised squad email", f"{email_changes} change(s) applied",
          "Operator page, Policy versions and Email log.", "/operator"),

@@ -95,3 +95,14 @@ news on the free plan is not stated in current docs (verify with keys). Eligibil
   only and superseded: no paid plan is to be suggested or enabled.
 - Known limitation: GitHub disables scheduled workflows after 60 days without repository activity, and
   scheduled runs can be delayed under load. Measured on 13 Dec (see PROGRESS.md).
+
+## 2026-12-15: the worker runs as a self-chaining GitHub Actions loop, independent of the PC
+
+**Why:** on 14 Dec GitHub's cron fired only twice all day and not once during the US session; the PC did all
+26 ticks and stopped at 00:56 IST. The pilot must work whether or not the student's PC is on.
+**What:** `tick.yml` runs `anchorline loop` for 5.5 hours (ticks every 2 min in market phases, every 15 min
+overnight so Neon can sleep). Its first step queues the next run with `workflow_dispatch`; GitHub's docs say
+workflow_dispatch events created with GITHUB_TOKEN always create a run, and the concurrency group keeps one
+run waiting. A cron every 2 hours only restarts the chain if it breaks; the chain stops queueing after
+19 Dec. Free: GitHub-hosted runners are free for public repositories; jobs may run up to 6 hours.
+**Unchanged:** the database lease (one runner at a time), idempotent jobs and orders, broker-side stops.

@@ -403,6 +403,19 @@ def tick(runner: str = typer.Option("manual", help="Who started this tick, e.g. 
     raise typer.Exit(run_tick(s, runner=runner))
 
 
+@cli.command()
+def loop(minutes: float = typer.Option(330, help="Keep ticking for this many minutes, then exit."),
+         runner: str = typer.Option("github-actions", help="Runner name recorded with each tick.")) -> None:
+    """Tick every 2 min in market phases (every 15 min overnight) for MINUTES, then exit. Used by the GitHub
+    Actions workflow, which queues its own successor, so ticks never depend on GitHub's cron or on the PC."""
+    from anchorline.log import configure_logging
+    from anchorline.scheduler.worker import run_loop
+
+    s = _settings()
+    configure_logging(s.log_level)
+    raise typer.Exit(run_loop(s, minutes=minutes, runner=runner))
+
+
 def _session_factory(settings):
     from anchorline.db.engine import make_engine, make_session_factory
 
