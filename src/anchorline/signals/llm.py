@@ -20,6 +20,9 @@ from anchorline.signals.prompts import PROMPT_VERSION
 from anchorline.signals.quota import BILLING, CLIENT, DAILY_QUOTA, RATE_LIMITED, QuotaGuard
 from anchorline.signals.schemas import InputMismatch, gemini_schema
 
+OVERLOAD_WAIT_S = 4.0  # wait before retrying the same model after a 503/504
+_sleep = time.sleep  # replaced in tests
+
 log = get_logger("anchorline.llm")
 T = TypeVar("T", bound=BaseModel)
 RAW_CAP = 20_000
@@ -93,7 +96,11 @@ def call_structured(guard: QuotaGuard, llm: LlmClient, *, role: str, system: str
     overloaded: set[str] = set()
     transient: dict[str, int] = {}
     last_transient = ""
-    for _ in range(6):  # bounded: at most 2 models x (2 calls + 1 retry on invalid output)
+    deadline = time.monotonic() + timeout_s * 3  # whole logical call, all models and waits included
+    for _ in range(9):  # bounded: at most 3 models x (2 calls + 1 retry on invalid output)
+        if time.monotonic() > deadline:
+            res.error = f"llm_unavailable: time budget used ({last_transient})"
+            return res
         choice = guard.pick(role, skip=overloaded)
         if choice.model is None:
             if overloaded:
@@ -120,6 +127,8 @@ def call_structured(guard: QuotaGuard, llm: LlmClient, *, role: str, system: str
             last_transient = str(e)[:200]
             if transient[model] >= 2:
                 overloaded.add(model)
+            else:
+                _sleep(OVERLOAD_WAIT_S)  # overloaded servers often recover within seconds
             continue
         guard.record(role, model, input_tokens=resp.input_tokens, output_tokens=resp.output_tokens,
                      thoughts_tokens=resp.thoughts_tokens, latency_ms=int((time.monotonic() - t0) * 1000),

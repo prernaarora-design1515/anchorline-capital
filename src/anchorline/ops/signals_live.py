@@ -43,5 +43,6 @@ def run_live_signals(sf: sessionmaker, s, *, replay_hours: float = 0, now: datet
     guard = QuotaGuard(sf, s)
     rep = run_signals(sf, s, GeminiClient(s.gemini_api_key.get_secret_value()), AlpacaMarketData(s, fetcher),
                       now=now, mode=mode, params=params, holdings=holdings, open_orders=open_buys,
-                      window_reason=why, prev_close=prev[-1].close if prev else None, guard=guard)
+                      window_reason=why, prev_close=prev[-1].close if prev else None, guard=guard,
+                      real_clock=mode == "live")
     return rep, guard, why

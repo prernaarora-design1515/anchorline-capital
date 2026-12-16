@@ -53,7 +53,7 @@ def test_pacific_day_start():
 
 def test_rpd_cap_then_fallback_then_none(settings):
     clock = Clock(T0)
-    g = guard(settings, clock, gemini_decision_rpd=2, gemini_decision_rpm=100)
+    g = guard(settings, clock, gemini_decision_rpd=2, gemini_decision_rpm=100, gemini_model_decision_fallback2="")
     for _ in range(2):
         assert g.pick("decision").model == settings.gemini_model_decision
         g.record("decision", settings.gemini_model_decision, input_tokens=1000, output_tokens=100)
@@ -123,3 +123,17 @@ def test_thinking_tokens_counted_as_output(settings):
     usage = g.usage_today()[settings.gemini_model_decision]
     assert usage["calls"] == 1
     assert abs(usage["shadow_cost_usd"] - (settings.price_decision_input_per_mtok + settings.price_decision_output_per_mtok)) < 1e-6
+
+
+def test_third_decision_model_keeps_its_own_triage_caps_shared_across_roles(settings):
+    clock = Clock(T0)
+    g = guard(settings, clock, gemini_decision_rpd=1, gemini_decision_rpm=100, gemini_triage_rpd=3,
+              gemini_triage_rpm=100, gemini_model_decision_fallback2=settings.gemini_model_triage_fallback)
+    for m in (settings.gemini_model_decision, settings.gemini_model_decision_fallback):
+        g.record("decision", m)
+    ch = g.pick("decision")
+    assert ch.model == settings.gemini_model_triage_fallback  # third model, judged on the triage caps (3/day)
+    for _ in range(2):
+        g.record("triage", settings.gemini_model_triage_fallback)
+    g.record("decision", settings.gemini_model_triage_fallback)
+    assert g.pick("decision").model is None  # triage + decision calls on that model count together

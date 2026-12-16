@@ -80,17 +80,23 @@ class QuotaGuard:
         if role == "triage":
             return [self.s.gemini_model_triage, self.s.gemini_model_triage_fallback]
         if role == "decision":
-            return [self.s.gemini_model_decision, self.s.gemini_model_decision_fallback]
+            ms = [self.s.gemini_model_decision, self.s.gemini_model_decision_fallback,
+                  getattr(self.s, "gemini_model_decision_fallback2", "")]
+            return [m for i, m in enumerate(ms) if m and m not in ms[:i]]
         raise ValueError(f"unknown LLM role {role!r}")
 
-    def _limits(self, role: str) -> tuple[int, int]:
-        return ((self.s.gemini_triage_rpm, self.s.gemini_triage_rpd) if role == "triage"
-                else (self.s.gemini_decision_rpm, self.s.gemini_decision_rpd))
+    def _limits(self, role: str, model: str | None = None) -> tuple[int, int]:
+        """Caps belong to the MODEL (Google counts per model): a triage model used as a decision fallback
+        keeps the triage caps, and its calls for both roles count together."""
+        triage_models = {self.s.gemini_model_triage, self.s.gemini_model_triage_fallback}
+        if role == "triage" or (model is not None and model in triage_models):
+            return self.s.gemini_triage_rpm, self.s.gemini_triage_rpd
+        return self.s.gemini_decision_rpm, self.s.gemini_decision_rpd
 
     def blocked_reason(self, role: str, model: str) -> str | None:
         now = ensure_utc(self.now())
         day0 = pacific_day_start(now)
-        rpm, rpd = self._limits(role)
+        rpm, rpd = self._limits(role, model)
         sent = (LlmUsage.error.is_(None)) | (~LlmUsage.error.like(f"{BLOCKED}%"))
         with self.sf() as s:
             billing = s.scalar(select(func.count()).select_from(LlmUsage).where(

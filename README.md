@@ -5,7 +5,7 @@ An unattended system that reads public US market news and filings, trades an Alp
 trust, and serves a read-only dashboard. Graded on what it does from 14 to 18 December 2026.
 *Paper-trading learning exercise with simulated money. Not investment advice.*
 
-Status: **built, deployed and live for the pilot window** (683 automated tests). What is live-verified,
+Status: **built, deployed and live for the pilot window** (695 automated tests). What is live-verified,
 integration-tested or only mock-tested is in [PROGRESS.md](PROGRESS.md).
 [docs/SUBMISSION_READINESS.md](docs/SUBMISSION_READINESS.md) is the 10 Dec audit and go-live record.
 
@@ -127,7 +127,10 @@ review: [docs/M9_REVIEW.md](docs/M9_REVIEW.md). The main ones:
   a cron every 2 hours only restarts the chain if it ever breaks. The PC is an optional hot standby through
   the same database lease. Broker-side stops protect positions between ticks, and a gap over 15 min in
   market hours is flagged on the dashboard and in the report.
-- Free data: IEX quotes are thinner than the consolidated tape; bars come from delayed SIP.
+- Free data: IEX quotes are thinner than the consolidated tape; bars come from delayed SIP. IEX's own bid/ask
+  is often far wider than the real market, so when only that spread is too wide an entry is priced from the
+  latest IEX trade (fresh, inside the IEX quote) as a limit order at that trade + 0.2%: it cannot pay more,
+  and it does not fill if the real market is higher.
 - Free Gemini tier: if the daily quota runs out, no new entries that day (exits never need the model).
 - Same-domain Workspace mail may lack the authentication header; genuine squad mail would then fail
   closed (not obeyed) until verified with a real message.

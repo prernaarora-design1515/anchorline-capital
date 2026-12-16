@@ -44,6 +44,8 @@ class Policy(BaseModel):
     min_adv20_usd: float = Field(25_000_000, ge=1_000_000)
     max_spread_bps: float = Field(50.0, gt=0, le=100.0)
     max_quote_age_s: float = Field(60.0, gt=0, le=300.0)
+    max_trade_age_s: float = Field(120.0, gt=0, le=300.0)  # last IEX trade used when only the IEX spread is wide
+    price_from_last_trade_when_wide: bool = True  # see risk.engine.price_anchor
     max_chase_pct: float = Field(1.5, ge=0, le=5.0)  # ask may be at most this % above the decision's reference
     max_proposal_age_min: float = Field(30.0, gt=0, le=240.0)
     min_score: float = Field(0.55, ge=0.4, le=1.0)

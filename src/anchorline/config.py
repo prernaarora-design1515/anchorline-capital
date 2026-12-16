@@ -210,6 +210,10 @@ class SignalSettings(IngestSettings):
     gemini_model_triage_fallback: str = "gemini-3.1-flash-lite"
     gemini_model_decision: str = "gemini-3.8-flash"
     gemini_model_decision_fallback: str = "gemini-3.6-flash"
+    # Third decision model (2026-12-16): at the US open on 14-15 Dec both Flash models answered 503/504
+    # ("overloaded") to ~95% of calls. This lighter model is already in use as the triage fallback and answered
+    # normally then. Its own request caps still apply (shared with triage: the limit belongs to the model).
+    gemini_model_decision_fallback2: str = "gemini-3.1-flash-lite"
     # OUR OWN request caps per model. Google publishes free-tier RPM/RPD only inside AI Studio
     # (per project), so set these at or below what AI Studio shows for your project.
     gemini_triage_rpm: int = 5

@@ -46,6 +46,44 @@ class Quote:
     bid: float | None
     ask: float | None
     time: datetime | None
+    last: float | None = None  # latest trade (same IEX feed)
+    last_time: datetime | None = None
+
+
+@dataclass(frozen=True)
+class PriceAnchor:
+    """The price an entry is sized and limited from, and why it is (or is not) usable."""
+    price: float | None
+    source: str | None  # "iex_ask" | "iex_last_trade" | None
+    present: bool
+    fresh: bool
+    age_s: float | None
+    max_age_s: float
+    spread_bps: float | None
+    spread_ok: bool
+
+
+def price_anchor(bid, ask, quote_time, last, last_time, now: datetime, *, max_spread_bps: float,
+                 max_quote_age_s: float, max_trade_age_s: float, allow_last_trade: bool) -> PriceAnchor:
+    """Free data plan: quotes come from IEX alone (~2.5% of US volume), whose best bid/offer is often far
+    wider than the real market (14-15 Dec: median 5% on names like ABBV, AVGO, COST, real spread ~0.05%).
+    Normal case: a fresh, tight IEX quote -> price from the ask. When ONLY the IEX spread is too wide, price
+    from the latest IEX trade instead, if that trade is fresh and lies inside the IEX bid/ask. The entry is a
+    LIMIT order at that price + the small offset, so it can never pay more than the last real trade + offset:
+    if the real market is higher it does not fill and is cancelled. Anything else: no price, no entry."""
+    book = bool(bid and ask and bid > 0 and ask >= bid and quote_time)
+    spread = (ask - bid) / ((ask + bid) / 2) * 10_000 if book else None
+    qage = max(0.0, (now - quote_time).total_seconds()) if quote_time else None  # small clock skew -> 0
+    if book and qage <= max_quote_age_s and spread <= max_spread_bps:
+        return PriceAnchor(float(ask), "iex_ask", True, True, round(qage, 1), max_quote_age_s, round(spread, 1), True)
+    tage = max(0.0, (now - last_time).total_seconds()) if last_time else None
+    if (allow_last_trade and book and spread > max_spread_bps and last and last > 0 and tage is not None
+            and tage <= max_trade_age_s and qage <= max_trade_age_s and bid <= last <= ask):
+        return PriceAnchor(float(last), "iex_last_trade", True, True, round(tage, 1), max_trade_age_s,
+                           round(spread, 1), True)
+    return PriceAnchor(None, None, book, qage is not None and qage <= max_quote_age_s,
+                       None if qage is None else round(qage, 1), max_quote_age_s,
+                       None if spread is None else round(spread, 1), spread is not None and spread <= max_spread_bps)
 
 
 @dataclass
@@ -146,22 +184,24 @@ def evaluate(p: Proposal, q: Quote, book: Book, g: Gates, pol: Policy) -> RiskRe
     check("max_new_buys_per_day", book.buys_today < pol.max_new_buys_per_day, book.buys_today,
           pol.max_new_buys_per_day)
     # --- quote quality ---
-    quote_ok = bool(q.bid and q.ask and q.bid > 0 and q.ask >= q.bid and q.time)
-    check("quote_present", quote_ok, {"bid": q.bid, "ask": q.ask}, "bid>0, ask>=bid")
-    qa = (g.now - q.time).total_seconds() if q.time else None
-    check("quote_fresh", qa is not None and qa <= pol.max_quote_age_s, None if qa is None else round(qa, 1),
-          pol.max_quote_age_s)
-    spread = (q.ask - q.bid) / ((q.ask + q.bid) / 2) * 10_000 if quote_ok else None
-    check("max_spread", spread is not None and spread <= pol.max_spread_bps,
-          None if spread is None else round(spread, 1), pol.max_spread_bps)
-    chase = (q.ask / p.reference_price - 1) * 100 if quote_ok and p.reference_price > 0 else None
+    pa = price_anchor(q.bid, q.ask, q.time, q.last, q.last_time, g.now, max_spread_bps=pol.max_spread_bps,
+                      max_quote_age_s=pol.max_quote_age_s, max_trade_age_s=pol.max_trade_age_s,
+                      allow_last_trade=pol.price_from_last_trade_when_wide)
+    check("quote_present", pa.present, {"bid": q.bid, "ask": q.ask, "last": q.last}, "bid>0, ask>=bid")
+    check("quote_fresh", pa.fresh, pa.age_s, pa.max_age_s)
+    check("max_spread", pa.spread_ok,
+          pa.spread_bps if pa.source != "iex_last_trade" else {"iex_spread_bps": pa.spread_bps,
+                                                                 "priced_from": "last_trade"},
+          pol.max_spread_bps)
+    anchor = pa.price
+    chase = (anchor / p.reference_price - 1) * 100 if anchor and p.reference_price > 0 else None
     check("max_chase_vs_decision", chase is not None and chase <= pol.max_chase_pct,
           None if chase is None else round(chase, 3), pol.max_chase_pct)
 
-    if not quote_ok or eq <= 0:
+    if anchor is None or eq <= 0:
         return RiskResult("rejected", 0, None, None, None, reasons, checks)
 
-    limit = round_price(q.ask * (1 + pol.limit_offset_bps / 10_000), mode="up")
+    limit = round_price(anchor * (1 + pol.limit_offset_bps / 10_000), mode="up")
     stop = round_price(float(limit) * (1 - p.stop_loss_pct / 100), mode="down")
     tp = round_price(float(limit) * (1 + p.take_profit_pct / 100), mode="up")
     px = float(limit)

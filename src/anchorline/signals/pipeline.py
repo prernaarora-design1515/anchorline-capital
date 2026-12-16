@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from anchorline.db.models import Decision, SignalRun
 from anchorline.log import get_logger
+from anchorline.risk.engine import price_anchor
 from anchorline.signals import score as scoring
 from anchorline.signals.injection import suspicious
 from anchorline.signals.llm import LlmClient, call_structured
@@ -52,6 +53,8 @@ class SignalParams:
     max_candidates_per_run: int = 30
     max_spread_bps: float = 50.0
     max_quote_age_s: float = 60.0
+    max_trade_age_s: float = 120.0  # same rule as the risk engine (risk.engine.price_anchor)
+    price_from_last_trade_when_wide: bool = True
     macro_context: bool = True
     triage_max_tokens: int = 1500
     decision_max_tokens: int = 2500
@@ -95,15 +98,22 @@ class Funnel:
     def __init__(self, sf: sessionmaker, settings, llm: LlmClient | None, market: MarketData | None, *,
                  now: datetime | None = None, mode: str = "live", params: SignalParams | None = None,
                  holdings: set[str] | None = None, open_orders: set[str] | None = None,
-                 window_reason: str | None = None, prev_close: datetime | None = None, guard: QuotaGuard | None = None):
+                 window_reason: str | None = None, prev_close: datetime | None = None, guard: QuotaGuard | None = None,
+                 real_clock: bool | None = None):
         self.sf, self.s, self.llm, self.market = sf, settings, llm, market
         self.now = ensure_utc(now or utcnow())
+        # Live runs the worker starts judge quote ages on real time; a test or replay with a fixed `now` keeps it.
+        self._real_clock = (now is None) if real_clock is None else real_clock
         self.mode, self.p = mode, params or SignalParams()
         self.holdings, self.open_orders = set(holdings or ()), set(open_orders or ())
         self.window_reason, self.prev_close = window_reason, prev_close
         self.guard = guard or QuotaGuard(sf, settings, now=lambda: self.now)
         self.rep = RunReport(mode=mode)
         self.pol = None  # policy in force, loaded at the start of run() (M6 squad conditions)
+
+    def _clock(self) -> datetime:
+        """Real time for live runs the worker starts (a run can take minutes); a given `now` is kept as is."""
+        return max(self.now, utcnow()) if self._real_clock and self.mode == "live" else self.now
 
     def _apply_policy(self, pool: list[PoolItem]) -> list[PoolItem]:
         """Squad conditions: drop items from banned sources, cap a source's trust where the squad said so."""
@@ -247,16 +257,28 @@ class Funnel:
             self._skip(c, "market", f"no_market_data: {str(e)[:200]}")
             return False
         c.market = m
-        view = m.view(self.now)
-        age = m.quote_age_s(self.now)
-        if m.bid is None or m.ask is None or m.bid <= 0 or m.ask <= 0 or m.bid > m.ask:
+        # Live: judge quote age on the real clock (self.now is fixed when the run starts, and a run can take
+        # minutes). Replay: quote age is not checked, as before.
+        live = self.mode == "live"
+        now = self._clock()
+        inf = float("inf")
+        pa = price_anchor(m.bid, m.ask, m.quote_time if live else (m.quote_time or now), m.last,
+                          m.last_time if live else (m.last_time or now), now,
+                          max_spread_bps=self.p.max_spread_bps,
+                          max_quote_age_s=self.p.max_quote_age_s if live else inf,
+                          max_trade_age_s=self.p.max_trade_age_s if live else inf,
+                          allow_last_trade=self.p.price_from_last_trade_when_wide)
+        m.priced_from = pa.source
+        view = m.view(now)
+        if not pa.present:
             self._skip(c, "market", "stale_quote:missing_or_crossed", market_context=view)
             return False
-        if self.mode == "live" and (age is None or age > self.p.max_quote_age_s):
-            self._skip(c, "market", f"stale_quote:{age if age is None else round(age)}s", market_context=view)
+        if pa.price is None and not pa.fresh:
+            self._skip(c, "market", f"stale_quote:{pa.age_s if pa.age_s is None else round(pa.age_s)}s",
+                       market_context=view)
             return False
-        if (m.spread_bps or 1e9) > self.p.max_spread_bps:
-            self._skip(c, "market", f"wide_spread:{round(m.spread_bps or 0, 1)}bps", market_context=view)
+        if pa.price is None:
+            self._skip(c, "market", f"wide_spread:{pa.spread_bps}bps", market_context=view)
             return False
         if m.ref_price is None or m.last is None:
             self._skip(c, "market", "no_market_data:no_reference_or_last_price", market_context=view)
@@ -290,7 +312,7 @@ class Funnel:
                   "freshness_hours": self.p.freshness_hours,
                   "standing_instructions_from_owners": list(self.pol.standing_instructions) if self.pol else []}
         payload = decision_payload(ticker=c.ticker, items=[i.as_row() for i in items_l],
-                                   market=c.market.view(self.now), conflicting=[i.as_row() for i in conflicting],
+                                   market=c.market.view(self._clock()), conflicting=[i.as_row() for i in conflicting],
                                    holdings=sorted(self.holdings), macro=macro if self.p.macro_context else [],
                                    policy=policy)
         res = call_structured(self.guard, self.llm, role="decision", system=DECISION_SYSTEM, payload=payload,
@@ -299,7 +321,7 @@ class Funnel:
                                                                   had_conflicts=bool(conflicting)),
                               max_output_tokens=self.p.decision_max_tokens, timeout_s=self.p.decision_timeout_s,
                               run_id=self.rep.run_id)
-        mview = c.market.view(self.now)
+        mview = c.market.view(self._clock())
         if res.parsed is None:
             if res.error and res.error.startswith("invalid_llm_output"):
                 self._store(c, stage="decision", action="skip", status="rejected", reason="invalid_llm_output",
@@ -316,7 +338,7 @@ class Funnel:
         sc = scoring.compute(conviction=d.conviction, cited_trusts=trusts, distinct_sources=distinct,
                              excess_move=c.market.excess_move, priced_in=d.priced_in, age_hours=age_h,
                              has_conflict=bool(conflicting), action=d.action, p=self.p.score)
-        entry_ref = c.market.ask or c.market.last
+        entry_ref = (c.market.last if c.market.priced_from == "iex_last_trade" else c.market.ask) or c.market.last
         common = dict(
             conviction=Decimal(str(round(d.conviction, 4))), score=Decimal(str(round(sc.score, 4))),
             thesis=d.thesis, invalidation=d.invalidation, planned_holding_days=d.planned_holding_days,

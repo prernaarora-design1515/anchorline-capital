@@ -179,3 +179,38 @@ def test_engine_module_has_no_io():
     src = inspect.getsource(engine)
     for banned in ("import httpx", "requests", "sqlalchemy", "alpaca", "genai", "open("):
         assert banned not in src
+
+
+# ------------------------------------------------------------------ free-plan IEX quotes
+def _wide(last=100.0, trade_age=5, quote_age=5, bid=95.0, ask=105.0):
+    return Quote(bid=bid, ask=ask, time=NOW - timedelta(seconds=quote_age), last=last,
+                 last_time=NOW - timedelta(seconds=trade_age))
+
+
+def test_wide_iex_spread_prices_the_limit_from_the_last_trade():
+    r = run(q=_wide())
+    assert r.verdict == "approved"
+    assert r.limit_price == Decimal("100.20")  # last 100.00 + 20 bps: never above the last real trade + offset
+    spread = next(c for c in r.checks if c["name"] == "max_spread")
+    assert spread["ok"] and spread["value"]["priced_from"] == "last_trade"
+    assert r.qty * float(r.limit_price) <= 8_000  # size rules unchanged
+
+
+@pytest.mark.parametrize("q,reason", [
+    (_wide(trade_age=600), "max_spread"),  # stale trade: no fallback
+    (_wide(last=106.0), "max_spread"),  # trade outside the IEX quote: no fallback
+    (_wide(last=None), "max_spread"),
+    (_wide(quote_age=600), "quote_fresh"),
+])
+def test_wide_iex_spread_without_a_usable_last_trade_is_rejected(q, reason):
+    r = run(q=q)
+    assert r.verdict == "rejected" and reason in r.reasons and r.qty == 0
+
+
+def test_fallback_can_be_switched_off_and_tight_quotes_still_use_the_ask():
+    from anchorline.risk.policy import Policy
+
+    off = Policy(price_from_last_trade_when_wide=False)
+    assert "max_spread" in run(q=_wide(), pol=off).reasons
+    tight = Quote(bid=99.98, ask=100.02, time=NOW, last=99.0, last_time=NOW)
+    assert run(q=tight).limit_price == Decimal("100.23")  # ask-based, last trade ignored

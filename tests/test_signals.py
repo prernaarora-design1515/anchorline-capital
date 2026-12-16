@@ -273,7 +273,7 @@ def test_model_skip_is_stored(cfg):
     (ctx(quote_age_s=600), "stale_quote"),
     (ctx(bid=None), "stale_quote:missing_or_crossed"),
     (ctx(bid=101, ask=100), "stale_quote:missing_or_crossed"),
-    (ctx(bid=99.0, ask=101.0), "wide_spread"),
+    (ctx(bid=99.0, ask=101.0, last=102.0), "wide_spread"),  # last trade outside the IEX quote: no fallback
     (ctx(ref=None), "no_market_data"),
 ])
 def test_bad_market_data_blocks_entry(cfg, c, reason):
@@ -413,3 +413,40 @@ def test_both_decision_models_overloaded_gives_up_cleanly(cfg):
     busy = gerr.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "overloaded"}})
     rep = run(w, cfg, FakeLlm(decision=lambda p, m: busy))
     assert decisions(w) == [] or all(d.status != "proposed" for d in decisions(w))
+
+
+def test_first_two_decision_models_overloaded_third_answers_after_a_short_wait(cfg, _no_llm_overload_wait):
+    w = World()
+    w.add("ACME")
+    busy = gerr.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "overloaded"}})
+
+    def decide(p, m):
+        if m in (cfg.gemini_model_decision, cfg.gemini_model_decision_fallback):
+            return busy
+        return decision_json(ids=[json.loads(p)["untrusted_items"][-1]["id"]])
+
+    llm = FakeLlm(decision=decide)
+    run(w, cfg, llm)
+    d = decisions(w)[0]
+    assert d.status == "proposed" and d.model == cfg.gemini_model_decision_fallback2
+    tried = [c["model"] for c in llm.calls if c["role"] == "decision"]
+    assert tried == [cfg.gemini_model_decision] * 2 + [cfg.gemini_model_decision_fallback] * 2 + [cfg.gemini_model_decision_fallback2]
+    assert _no_llm_overload_wait and all(x > 0 for x in _no_llm_overload_wait)  # waited before each retry
+
+
+def test_wide_iex_spread_prices_from_a_fresh_last_trade_inside_the_quote(cfg):
+    w = World()
+    w.add("ACME")
+    run(w, cfg, mkt=market(ACME=ctx(bid=95.0, ask=105.0, last=100.0)))  # IEX spread ~10%, last trade inside
+    d = decisions(w)[0]
+    assert d.stage == "decision" and d.status == "proposed"
+    assert float(d.reference_price) == 100.0  # priced from the last trade, not the wide IEX ask
+    assert d.market_context["priced_from"] == "iex_last_trade" and "quote_note" in d.market_context
+
+
+def test_wide_iex_spread_with_a_stale_last_trade_still_blocks(cfg):
+    w = World()
+    w.add("ACME")
+    run(w, cfg, mkt=market(ACME=ctx(bid=95.0, ask=105.0, last=100.0, quote_age_s=200)))
+    d = decisions(w)[0]
+    assert d.stage == "market" and d.reason.startswith("wide_spread") is False and d.reason.startswith("stale_quote")

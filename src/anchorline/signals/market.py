@@ -51,6 +51,7 @@ class MarketContext:
     spy_ref: float | None
     last_close: float | None = None
     adv20_usd: float | None = None
+    priced_from: str | None = None  # "iex_ask" or "iex_last_trade" (risk.engine.price_anchor)
 
     @property
     def mid(self) -> float | None:
@@ -89,6 +90,9 @@ class MarketContext:
             "excess_move_vs_spy_pct": round(self.excess_move * 100, 2) if self.excess_move is not None else None,
             "quote_feed": "iex",
         })
+        if self.priced_from == "iex_last_trade":
+            d["quote_note"] = ("IEX-only quote (about 2.5% of US volume): its bid/ask spread is not the real market "
+                               "spread for this stock. Entry would be a limit order at the last trade + 0.2%.")
         return d
 
 
@@ -115,11 +119,17 @@ class AlpacaMarketData:
         return q, t
 
     def quote(self, sym: str):
-        """Latest IEX quote for the M3 risk engine (bid, ask, quote time). Missing fields -> None -> no entry."""
+        """Latest IEX quote and trade for the M3 risk engine. Missing fields -> None -> no entry.
+        A failed trade lookup only removes the last-trade fallback; the quote alone still works."""
         from anchorline.risk.engine import Quote
 
         q = self._get(f"/v2/stocks/{sym}/quotes/latest", {"feed": "iex"}, "alpaca.quote").get("quote") or {}
-        return Quote(bid=q.get("bp") or None, ask=q.get("ap") or None, time=parse_ts(q.get("t")))
+        try:
+            t = self._get(f"/v2/stocks/{sym}/trades/latest", {"feed": "iex"}, "alpaca.trade").get("trade") or {}
+        except FetchError:
+            t = {}
+        return Quote(bid=q.get("bp") or None, ask=q.get("ap") or None, time=parse_ts(q.get("t")),
+                     last=float(t["p"]) if t.get("p") else None, last_time=parse_ts(t.get("t")))
 
     def _bar_at(self, sym: str, at: datetime, now: datetime) -> tuple[float | None, datetime | None, str | None]:
         at = ensure_utc(at)

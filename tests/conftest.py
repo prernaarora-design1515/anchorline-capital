@@ -39,3 +39,13 @@ def worker_env(monkeypatch):
 @pytest.fixture
 def settings(worker_env) -> WorkerSettings:
     return WorkerSettings()
+
+
+@pytest.fixture(autouse=True)
+def _no_llm_overload_wait(monkeypatch):
+    """The 503 retry wait (signals.llm.OVERLOAD_WAIT_S) is recorded instead of slept in tests."""
+    import anchorline.signals.llm as llm_mod
+
+    waits: list[float] = []
+    monkeypatch.setattr(llm_mod, "_sleep", waits.append)
+    return waits

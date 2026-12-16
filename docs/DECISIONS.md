@@ -106,3 +106,23 @@ workflow_dispatch events created with GITHUB_TOKEN always create a run, and the 
 run waiting. A cron every 2 hours only restarts the chain if it breaks; the chain stops queueing after
 19 Dec. Free: GitHub-hosted runners are free for public repositories; jobs may run up to 6 hours.
 **Unchanged:** the database lease (one runner at a time), idempotent jobs and orders, broker-side stops.
+
+## 2026-12-16: price entries from the last trade when only the IEX spread is wide; a third Gemini model
+
+**Why (14-15 Dec live data):** 0 trades. Of 137 candidates that passed the news filters and the AI triage, 136
+were rejected for "wide spread": the free plan's IEX quote showed a median 5.2% spread on very liquid names
+(ABBV $276.45/$291.13, AVGO, COST, EQIX), whose real spread is about 0.01-0.05%. IEX carries ~2.5% of US
+volume, so its best bid/offer is often not the market's. Separately, at the US open both Flash decision models
+answered 503/504 ("overloaded") to ~95% of calls; only 3 decision calls succeeded in two sessions.
+**What:**
+- `risk.engine.price_anchor`, used by both the signal stage and the risk engine: a fresh IEX quote within the
+  0.5% spread limit is priced from the ask, as before. If only the IEX spread is too wide, the latest IEX trade
+  is used when it is at most 120 s old and lies inside the IEX bid/ask. The order is a limit at that price
+  + 0.2%, so it never pays more than the last real trade + 0.2%; if the real market is higher it does not fill
+  and is cancelled after 5 minutes. A stale trade, a trade outside the quote, or no trade still blocks.
+  Policy fields `max_trade_age_s` (120, at most 300) and `price_from_last_trade_when_wide` (on). Unchanged:
+  $25M/day minimum dollar volume, $5 minimum price, 8%/10% sizing, 10% cash floor, stops, 3-session exit.
+- Gemini: a third decision model (`gemini-3.1-flash-lite`, already the triage fallback, answered normally at
+  the open). A 4-second wait before retrying an overloaded model, and a time budget per call (3x the timeout).
+  Request caps belong to the model, so its triage and decision calls count together.
+- Quote ages in live runs use the real clock (a run can take minutes); before, ages came out negative.
