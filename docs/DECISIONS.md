@@ -141,3 +141,8 @@ answered 503/504 ("overloaded") to ~95% of calls; only 3 decision calls succeede
   the normal executor adopt the fills and bracket legs from Alpaca. Thesis text notes the original AI
   thesis is in the locked database. New read-only role for the dashboard; GitHub secret and Vercel env updated.
 - **Lost until next month:** history before 17 Dec in the old project (it is locked, not deleted).
+- **Prevention.** (1) The new project's compute is fixed at 0.25 CU (autoscaling 0.25 to 0.25), so even
+  running non-stop it uses at most 6 CU-hours a day: about 90 for the rest of December, under the 100 cap.
+  The old project could scale up, which is how it burned through 100 CU-hours in about a week.
+  (2) After 19 Dec (UTC) nothing ticks: the GitHub loop step skips itself and the PC `worker`/`supervise`
+  commands exit at once, so the database can scale to zero. The dashboard keeps reading on demand.

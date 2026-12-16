@@ -189,6 +189,12 @@ def supervise(
     from anchorline.log import configure_logging
     from anchorline.scheduler.watchdog import supervise as run_supervise
 
+    from anchorline.scheduler.worker import pilot_over
+
+    if pilot_over():
+        typer.echo("Pilot over: the PC backup worker no longer runs, so the free database can sleep.")
+        raise typer.Exit(0)
+
     s = _settings()
     configure_logging(s.log_level)
     sf = _session_factory(s)
@@ -361,8 +367,11 @@ def worker(interval: float = typer.Option(20.0, help="Seconds between loop check
     """Run the long-lived worker loop on the PAPER account (the PC). With --standby it is a hot standby
     for the GitHub Actions ticks: it ticks only when they have gone quiet, through the same lease."""
     from anchorline.log import configure_logging
-    from anchorline.scheduler.worker import run_worker
+    from anchorline.scheduler.worker import pilot_over, run_worker
 
+    if pilot_over():
+        typer.echo("Pilot over: the worker no longer runs, so the free database can sleep.")
+        raise typer.Exit(0)
     s = _settings()
     configure_logging(s.log_level)
     run_worker(s, interval_seconds=interval, standby=standby)

@@ -62,4 +62,12 @@ jobs:
       - name: Install
         run: pip install --disable-pip-version-check -q ".[worker]"
       - name: Tick loop (5.5 hours)
-        run: python -m anchorline.cli loop --minutes 330 --runner github-actions
+        # After the pilot the database must be left idle so it can scale to zero: the free Neon plan has
+        # 100 compute-hours a month, and a loop that never stops used them all up on 17 Dec. The dashboard
+        # keeps reading the database on demand, so grading is unaffected.
+        run: |
+          if [ "$(date -u +%Y%m%d)" -le 20261219 ]; then
+            python -m anchorline.cli loop --minutes 330 --runner github-actions
+          else
+            echo "Pilot over: no ticks, so the free database can sleep."
+          fi

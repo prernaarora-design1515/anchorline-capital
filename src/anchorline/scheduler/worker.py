@@ -7,6 +7,7 @@ child process and restarts it if it exits or its heartbeat file goes stale.
 from __future__ import annotations
 
 import signal
+from datetime import date
 import threading
 from typing import Any
 
@@ -108,6 +109,16 @@ def run_tick(settings: WorkerSettings, *, runner: str = "tick", live: Any = None
         except Exception:  # noqa: BLE001
             pass
         engine.dispose()
+
+
+# After the pilot nothing may keep the free database awake: Neon's free plan has 100 compute-hours a month and a
+# worker that never stops used them all up on 17 Dec 2026. All positions are closed by 18 Dec (rule 9); the
+# last day leaves room for the final report. The dashboard still reads the database on demand.
+PILOT_LAST_WORKER_DAY_UTC = date(2026, 12, 19)
+
+
+def pilot_over(now=None) -> bool:
+    return (now or utcnow()).date() > PILOT_LAST_WORKER_DAY_UTC
 
 
 # Loop mode (GitHub Actions): one job stays alive for most of its 6-hour limit and ticks on its own clock,
