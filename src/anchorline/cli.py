@@ -180,7 +180,8 @@ def policy() -> None:
 def supervise(
     stall_after: float = typer.Option(300, help="Restart the worker if its heartbeat is older than this (seconds)."),
 ) -> None:
-    """Watchdog: run the worker, restart it on exit or stall, email REPORT_RECIPIENTS once per hour per reason."""
+    """Watchdog: run the worker, restart it on exit or stall; email the system mailbox (not the squad) once per
+    hour per reason. This is the PC backup; the primary worker runs on GitHub Actions."""
     import sys
     from pathlib import Path
 
@@ -193,7 +194,7 @@ def supervise(
     sf = _session_factory(s)
 
     def notify(key: str, subject: str, body: str) -> None:
-        notify_operator(sf, s, key=key, subject=subject, body=body)
+        notify_operator(sf, s, key=key, subject=f"PC backup: {subject}", body=body, system_only=True)
 
     hb = Path("var") / "worker.heartbeat"
     raise typer.Exit(run_supervise([sys.executable, "-m", "anchorline.cli", "worker", "--standby"], heartbeat_file=hb,

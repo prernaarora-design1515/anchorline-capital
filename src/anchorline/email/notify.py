@@ -1,6 +1,10 @@
 """Operator alert emails (watchdog restarts, unhealthy worker). At most one per dedup key.
 
-Recipients come only from REPORT_RECIPIENTS (env). Nothing here can add a recipient. If mail is not
+Recipients come only from REPORT_RECIPIENTS (env). Nothing here can add a recipient.
+`system_only=True` narrows that list to the system mailbox (MAIL_ADDRESS) if it is on it: used for the PC
+backup's own restart notices, which are housekeeping, not a pilot event (the primary worker runs on GitHub
+Actions), so the squad is not sent a stream of them. Reports, condition-change replies and unhealthy-worker
+alerts still go to every recipient. If mail is not
 configured or sending fails, the attempt is stored in `emails_out` and logged; it never raises.
 """
 
@@ -16,8 +20,12 @@ from anchorline.timeutil import utcnow
 log = get_logger("anchorline.notify")
 
 
-def notify_operator(sf: sessionmaker, settings, *, key: str, subject: str, body: str, send=None) -> str:
+def notify_operator(sf: sessionmaker, settings, *, key: str, subject: str, body: str, send=None,
+                    system_only: bool = False) -> str:
     recipients = list(getattr(settings, "report_recipients", []) or [])
+    if system_only:
+        own = str(getattr(settings, "mail_address", "") or "").strip().lower()
+        recipients = [r for r in recipients if str(r).strip().lower() == own]
     with sf() as s:
         row = s.scalar(select(EmailOut).where(EmailOut.dedup_key == key))
         if row is not None and row.status == "sent":

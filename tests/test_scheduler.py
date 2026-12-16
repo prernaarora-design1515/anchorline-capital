@@ -408,3 +408,36 @@ def test_long_job_keeps_heartbeat_fresh_until_its_time_limit(tmp_path):
         assert beats.count("session:signals") <= 2  # stopped beating once over its limit
     finally:
         L.run_job = orig
+
+
+def test_pc_backup_restart_notice_goes_to_the_system_mailbox_only_never_to_the_squad():
+    sf = make_db()
+    sent = []
+
+    class S:
+        report_recipients = ["squad_1@pg27.mesaschool.co", "System@Example.test"]
+        mail_address = "system@example.test"
+
+    send = lambda st, to, subj, body, idempotency_key=None: sent.append(to)  # noqa: E731
+    assert notify_operator(sf, S(), key="w1", subject="restart", body="b", send=send, system_only=True) == "sent"
+    assert sent == [["System@Example.test"]]
+    assert notify_operator(sf, S(), key="w2", subject="unhealthy", body="b", send=send) == "sent"
+    assert sent[-1] == ["squad_1@pg27.mesaschool.co", "System@Example.test"]  # real alerts still reach the squad
+
+
+def test_system_only_never_adds_a_recipient():
+    sf = make_db()
+
+    class S:
+        report_recipients = ["squad_1@pg27.mesaschool.co"]
+        mail_address = "system@example.test"  # not on the list: nothing is sent, nothing added
+
+    assert notify_operator(sf, S(), key="w3", subject="restart", body="b", system_only=True) == "no_recipients"
+
+
+def test_supervise_wires_restart_notices_as_system_only():
+    from pathlib import Path
+
+    src = (Path(__file__).parents[1] / "src" / "anchorline" / "cli.py").read_text(encoding="utf-8")
+    body = src[src.index("def supervise("):src.index('@cli.command("job-runs")')]
+    assert "system_only=True" in body
