@@ -126,3 +126,18 @@ answered 503/504 ("overloaded") to ~95% of calls; only 3 decision calls succeede
   the open). A 4-second wait before retrying an overloaded model, and a time budget per call (3x the timeout).
   Request caps belong to the model, so its triage and decision calls count together.
 - Quote ages in live runs use the real clock (a run can take minutes); before, ages came out negative.
+
+## 2026-12-17: database moved to a new free Neon project after the compute quota ran out
+- **What happened.** At about 01:00 IST on 17 Dec the Neon Free project `anchorline-capital-db` used up its
+  100 CU-hours for the month (the every-2-minute worker loop kept the compute awake around the clock). Neon
+  suspends the project until the next billing period; every connection failed, so the worker and the
+  dashboard stopped. Broker-side stop and target orders kept the open positions protected throughout.
+- **Decision (user-approved).** No paid upgrade. A new Free project, `anchorline-2` (Singapore), created
+  through the Vercel Neon integration; its own 100 CU-hours cover the rest of the pilot (~12 needed).
+- **Recovery** (`scripts/recover_db_move.py`): held both worker leases; migrated; bumped id sequences to
+  100000 so new `al-d<id>-entry` client order ids cannot collide with earlier ones at Alpaca; re-ingested
+  72 h of news (CRTO's 8-K and HRMY's Benzinga item were fetched directly, beyond the feed's window);
+  recorded the four 16 Dec entries (SYY, CRTO, HRMY, APP) as pending trades linked to their news, then let
+  the normal executor adopt the fills and bracket legs from Alpaca. Thesis text notes the original AI
+  thesis is in the locked database. New read-only role for the dashboard; GitHub secret and Vercel env updated.
+- **Lost until next month:** history before 17 Dec in the old project (it is locked, not deleted).

@@ -369,3 +369,7 @@ Tests: **179 passed**. No orders, no Gemini calls, no emails sent.
 - Credentials: Alpaca dev paper keys, Anthropic key, system Gmail + app password, Neon project, Vercel project, GitHub repo.
 - Confirm the defaults in docs/ASSUMPTIONS.md: Q1 18 Dec cutoff 12:00 ET; Q2 auto-close unexplained positions; Q3 Neon (worker host superseded: GitHub Actions ticks, ₹0).
 - "Done when" not yet met: doctor on local + worker host, public Vercel /health showing the heartbeat, history secret scan before first push.
+
+**17 Dec 2026 (IST): database recovery.** Old Neon project hit its free compute quota and was suspended.
+Moved to a new free Neon project; re-recorded the four open/closed trades from Alpaca with their news;
+worker (GitHub Actions) and dashboard verified on the new database. See docs/DECISIONS.md.
