@@ -157,7 +157,14 @@ OPERATOR = """{% extends "base" %}{% block body %}
 {% include "tiles" %}
 <section data-tour="The portfolio's return since the start (solid line) against the S&amp;P 500 ETF, SPY, over the same time (dashed).">
 <h2>Equity versus SPY</h2>
-{% if chart %}<div class="tw chartbox">{{ chart|safe }}</div><p class="mut">Solid: portfolio return since start. Dashed: SPY over the same time{% if not has_spy %} (no SPY data recorded yet){% endif %}.</p>
+{% if chart %}{% if cs %}<div class="csum">
+<div><span class="mut">Fund since start</span><b class="{{ 'up' if cs.port >= 0 else 'dn' }}">{{ '%+.2f'|format(cs.port*100) }}%</b></div>
+{% if cs.spy is not none %}<div><span class="mut">S&amp;P 500 (SPY) same time</span><b class="{{ 'up' if cs.spy >= 0 else 'dn' }}">{{ '%+.2f'|format(cs.spy*100) }}%</b></div>
+<div><span class="mut">Fund vs market</span><b class="{{ 'up' if cs.gap >= 0 else 'dn' }}">{{ 'Ahead' if cs.gap >= 0 else 'Behind' }} by {{ '%.2f'|format((cs.gap*100)|abs) }} pts</b></div>{% endif %}
+<div><span class="mut">Best / worst point</span><b>{{ '%+.2f'|format(cs.hi*100) }}% / {{ '%+.2f'|format(cs.lo*100) }}%</b></div>
+</div>{% endif %}
+<div class="tw chartbox"><div class="legend"><span><i class="lg-port"></i>Fund</span>{% if has_spy %}<span><i class="lg-spy"></i>S&amp;P 500 (SPY)</span>{% endif %}<span class="mut hint">Hover or tap the chart to see the value at any moment</span></div>{{ chart|safe }}</div>
+<p class="mut">How to read it: both lines start at 0% on the first day. Above 0% means money made, below means money lost. When the green line is above the dashed one, the fund is beating simply holding the S&amp;P 500{% if not has_spy %} (no SPY data recorded yet){% endif %}.</p>
 {% else %}<p class="empty">Not enough snapshots yet to draw a curve.</p>{% endif %}
 </section>
 

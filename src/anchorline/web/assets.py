@@ -167,6 +167,17 @@ ul,ol{padding-left:1.2rem}li{margin:.3rem 0}li::marker{color:var(--g)}
 .chartbox{padding:1rem 1.1rem .4rem}
 .chart{width:100%;height:auto;max-height:260px}.chart .port{fill:none;stroke:var(--g);stroke-width:2;stroke-linecap:round}
 .chart .spy{fill:none;stroke:var(--dim);stroke-width:1.4;stroke-dasharray:4 4}.chart .zero{stroke:var(--line)}.chart .ax{font:10px var(--sans);fill:var(--dim)}
+.chart{color:var(--g)}.chart .area{fill:url(#cfill)}.chart .grid{stroke:var(--line);stroke-dasharray:2 4}.chart .zero{stroke:var(--faint);stroke-width:1}
+.chart .dot{fill:var(--g)}.chart .hit{fill:transparent;cursor:crosshair}.chart .hl{stroke:var(--faint);stroke-dasharray:3 3}
+.chart .hd{fill:var(--g);stroke:var(--card);stroke-width:2}.chart .hs{fill:var(--dim);stroke:var(--card);stroke-width:2}
+.cwrap{position:relative}.ctip{position:absolute;top:0;left:0;pointer-events:none;opacity:0;transition:opacity .12s;background:var(--card2);
+border:1px solid var(--line);border-radius:10px;padding:.5rem .65rem;font-size:.8rem;line-height:1.45;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:3}
+.ctip.on{opacity:1}.ctip b{font-weight:600}.ctip .t{color:var(--dim);font-size:.74rem}
+.legend{display:flex;flex-wrap:wrap;gap:.4rem 1.1rem;align-items:center;font-size:.8rem;margin:0 0 .5rem}.legend i{display:inline-block;width:18px;height:0;margin-right:.4rem;vertical-align:middle}
+.lg-port{border-top:2.5px solid var(--g)}.lg-spy{border-top:2px dashed var(--dim)}.legend .hint{margin-left:auto;font-size:.74rem}
+.csum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;margin:0 0 .8rem}
+.csum>div{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.65rem .8rem;display:flex;flex-direction:column;gap:.2rem}
+.csum span{font-size:.76rem}.csum b{font-size:1.05rem;font-weight:600}.csum .up,.ctip .up{color:var(--g)}.csum .dn,.ctip .dn{color:#e5484d}
 
 /* submission footer */
 .foot{border-top:1px solid var(--line);margin-top:2rem;padding:3rem clamp(1rem,3.5vw,2.5rem) 2rem}
@@ -286,6 +297,27 @@ function count(v){if(!v||reduce||v.dataset.counted)return;v.dataset.counted='1';
 /* chart line draws itself */
 document.querySelectorAll('.chart .port').forEach(function(p){if(reduce||!p.getTotalLength)return;var L=p.getTotalLength();
  p.style.strokeDasharray=L;p.style.strokeDashoffset=L;p.getBoundingClientRect();p.style.transition='stroke-dashoffset 1.6s cubic-bezier(.16,1,.3,1) .3s';p.style.strokeDashoffset=0});
+
+/* chart hover: nearest point -> crosshair + tooltip (time in IST and ET, equity, returns) */
+document.querySelectorAll('.cwrap').forEach(function(wr){var pts;try{pts=JSON.parse(wr.dataset.pts)}catch(e){return}
+ var svg=wr.querySelector('svg'),hit=svg.querySelector('.hit'),g=svg.querySelector('.hov'),hl=g.querySelector('.hl'),hd=g.querySelector('.hd'),hs=g.querySelector('.hs'),tip=wr.querySelector('.ctip'),W=+wr.dataset.w;
+ function tz(d,z){return d.toLocaleString('en-GB',{timeZone:z,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false})}
+ function pc(v){return v==null?'-':(v>=0?'+':'')+(v*100).toFixed(2)+'%'}
+ function cl(v){return v==null?'':(v>=0?'up':'dn')}
+ function show(ev){var r=svg.getBoundingClientRect(),cx=((ev.touches?ev.touches[0].clientX:ev.clientX)-r.left)*W/r.width,b=0,bd=1e9;
+  for(var k=0;k<pts.length;k++){var d=Math.abs(pts[k].x-cx);if(d<bd){bd=d;b=k}}var p=pts[b];
+  g.style.display='';hl.setAttribute('x1',p.x);hl.setAttribute('x2',p.x);hd.setAttribute('cx',p.x);hd.setAttribute('cy',p.y);
+  if(p.y2!=null){hs.style.display='';hs.setAttribute('cx',p.x);hs.setAttribute('cy',p.y2)}else hs.style.display='none';
+  var d=new Date(p.t),gap=(p.s==null)?null:p.p-p.s;
+  tip.innerHTML='<div class="t">'+tz(d,'Asia/Kolkata')+' IST &middot; '+tz(d,'America/New_York')+' ET</div>'+
+   (p.e!=null?'<div>Fund value <b>$'+p.e.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'</b></div>':'')+
+   '<div>Fund return <b class="'+cl(p.p)+'">'+pc(p.p)+'</b></div>'+
+   (p.s!=null?'<div>S&amp;P 500 (SPY) <b class="'+cl(p.s)+'">'+pc(p.s)+'</b></div><div>Fund vs market <b class="'+cl(gap)+'">'+(gap>=0?'ahead ':'behind ')+Math.abs(gap*100).toFixed(2)+' pts</b></div>':'');
+  tip.classList.add('on');var px=p.x*r.width/W,tw=tip.offsetWidth,left=px+14;if(left+tw>r.width)left=px-tw-14;if(left<0)left=0;
+  tip.style.left=left+'px';tip.style.top=Math.max(0,p.y*r.height/(+svg.viewBox.baseVal.height)-tip.offsetHeight-10)+'px'}
+ function hide(){g.style.display='none';tip.classList.remove('on')}
+ hit.addEventListener('mousemove',show);hit.addEventListener('touchstart',show,{passive:true});hit.addEventListener('touchmove',show,{passive:true});
+ hit.addEventListener('mouseleave',hide);hit.addEventListener('touchend',function(){setTimeout(hide,1800)})});
 
 /* guided tour: every element with data-tour, in page order */
 var btn=document.getElementById('tour-btn');

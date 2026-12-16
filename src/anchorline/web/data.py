@@ -75,12 +75,28 @@ def curve(s: Session, starting_equity: float, max_points: int = 240) -> dict[str
     spy0 = next((float(x.spy_price) for x in snaps if x.spy_price), None)
     out = []
     for x in pts:
-        out.append({"t": _iso(x.taken_at), "port": float(x.equity) / starting_equity - 1,
+        out.append({"t": _iso(x.taken_at), "eq": float(x.equity), "port": float(x.equity) / starting_equity - 1,
                     "spy": (float(x.spy_price) / spy0 - 1) if spy0 and x.spy_price else None})
     return {"points": out, "has_spy": spy0 is not None}
 
 
-def svg_curve(c: dict[str, Any], w: int = 640, h: int = 200) -> str:
+def curve_summary(c: dict[str, Any]) -> dict[str, Any] | None:
+    """Plain-language numbers for the chart header: fund return, SPY return, the gap."""
+    pts = c["points"]
+    if not pts:
+        return None
+    last = pts[-1]
+    spy = next((p["spy"] for p in reversed(pts) if p["spy"] is not None), None)
+    return {"port": last["port"], "eq": last.get("eq"), "spy": spy,
+            "gap": (last["port"] - spy) if spy is not None else None,
+            "hi": max(p["port"] for p in pts), "lo": min(p["port"] for p in pts)}
+
+
+def svg_curve(c: dict[str, Any], w: int = 640, h: int = 220) -> str:
+    """Inline SVG with a hover layer: each point's time, equity and returns ride in a data attribute."""
+    import json
+    from datetime import datetime
+
     pts = c["points"]
     if len(pts) < 2:
         return ""
@@ -88,24 +104,55 @@ def svg_curve(c: dict[str, Any], w: int = 640, h: int = 200) -> str:
     lo, hi = min(vals), max(vals)
     if hi - lo < 0.002:
         lo, hi = lo - 0.001, hi + 0.001
-    pad = 28
+    padl, padr, top, bot = 46, 10, 10, 30
 
-    def xy(i, v):
-        x = pad + (w - pad - 8) * i / (len(pts) - 1)
-        y = 8 + (h - 24) * (hi - v) / (hi - lo)
-        return f"{x:.1f},{y:.1f}"
+    def X(i):
+        return padl + (w - padl - padr) * i / (len(pts) - 1)
 
-    port = " ".join(xy(i, p["port"]) for i, p in enumerate(pts))
-    spy = " ".join(xy(i, p["spy"]) for i, p in enumerate(pts) if p["spy"] is not None)
-    zero_y = 8 + (h - 24) * (hi - 0) / (hi - lo)
+    def Y(v):
+        return top + (h - top - bot) * (hi - v) / (hi - lo)
+
+    port = " ".join(f"{X(i):.1f},{Y(p['port']):.1f}" for i, p in enumerate(pts))
+    spy = " ".join(f"{X(i):.1f},{Y(p['spy']):.1f}" for i, p in enumerate(pts) if p["spy"] is not None)
+    area = f"{X(0):.1f},{Y(0):.1f} {port} {X(len(pts) - 1):.1f},{Y(0):.1f}"
     parts = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Portfolio return versus SPY" class="chart">',
-             f'<line x1="{pad}" x2="{w - 8}" y1="{zero_y:.1f}" y2="{zero_y:.1f}" class="zero"/>',
-             f'<text x="2" y="14" class="ax">{hi:+.1%}</text><text x="2" y="{h - 12}" class="ax">{lo:+.1%}</text>',
-             f'<polyline points="{port}" class="port"/>']
+             '<defs><linearGradient id="cfill" x1="0" x2="0" y1="0" y2="1">'
+             '<stop offset="0" stop-color="currentColor" stop-opacity=".22"/>'
+             '<stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>']
+    for k in range(5):  # horizontal grid with % labels
+        v = hi - (hi - lo) * k / 4
+        parts.append(f'<line x1="{padl}" x2="{w - padr}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" class="grid"/>'
+                     f'<text x="{padl - 6}" y="{Y(v) + 3:.1f}" class="ax" text-anchor="end">{v:+.2%}</text>')
+    parts.append(f'<line x1="{padl}" x2="{w - padr}" y1="{Y(0):.1f}" y2="{Y(0):.1f}" class="zero"/>')
+    seen = set()
+    for i in (0, len(pts) // 3, 2 * len(pts) // 3, len(pts) - 1):  # date labels along the bottom
+        try:
+            d = datetime.fromisoformat(pts[i]["t"].replace("Z", "+00:00"))
+        except (ValueError, AttributeError):
+            continue
+        lab = f"{d.day} {d:%b}"
+        if lab in seen:
+            continue
+        seen.add(lab)
+        anchor = "start" if i == 0 else ("end" if i == len(pts) - 1 else "middle")
+        parts.append(f'<text x="{X(i):.1f}" y="{h - 8}" class="ax" text-anchor="{anchor}">{lab}</text>')
+    parts.append(f'<polygon points="{area}" class="area"/>')
     if spy:
         parts.append(f'<polyline points="{spy}" class="spy"/>')
+    parts.append(f'<polyline points="{port}" class="port"/>')
+    lx, ly = X(len(pts) - 1), Y(pts[-1]["port"])
+    parts.append(f'<circle cx="{lx:.1f}" cy="{ly:.1f}" r="3.5" class="dot"/>')
+    payload = [{"t": p["t"], "e": round(p["eq"], 2) if p.get("eq") is not None else None,
+                "p": round(p["port"], 5), "s": None if p["spy"] is None else round(p["spy"], 5),
+                "x": round(X(i), 1), "y": round(Y(p["port"]), 1),
+                "y2": None if p["spy"] is None else round(Y(p["spy"]), 1)} for i, p in enumerate(pts)]
+    parts.append('<g class="hov" style="display:none"><line class="hl" y1="%d" y2="%d"/>'
+                 '<circle r="4.5" class="hd"/><circle r="3.5" class="hs"/></g>' % (top, h - bot))
+    parts.append(f'<rect x="{padl}" y="0" width="{w - padl - padr}" height="{h}" class="hit"/>')
     parts.append("</svg>")
-    return "".join(parts)
+    from markupsafe import escape
+    return (f'<div class="cwrap" data-w="{w}" data-pts="{escape(json.dumps(payload))}">'
+            + "".join(parts) + '<div class="ctip" role="status" aria-live="polite"></div></div>')
 
 
 def trades(s: Session, limit: int = 200) -> list[dict[str, Any]]:
