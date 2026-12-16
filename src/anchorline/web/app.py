@@ -17,6 +17,9 @@ from anchorline.db.models import Heartbeat
 from anchorline.timeutil import ensure_utc, fmt_triple, utcnow
 
 STALE_AFTER = timedelta(minutes=5)
+# Pages: the CDN serves a copy up to 30 s old as fresh; after that it may serve the last copy once more while it
+# re-renders in the background (up to 5 min), so a click never waits for the database. /health stays no-store.
+CACHE_PAGE = "public, max-age=0, s-maxage=30, stale-while-revalidate=300"
 
 app = FastAPI(title="Anchorline Capital dashboard", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -130,7 +133,7 @@ def _page(name: str, build) -> HTMLResponse:
             "</main>", f"<p>{msg}</p></main>")
         return HTMLResponse(html, status_code=503, headers={"Cache-Control": "no-store"})
     return HTMLResponse(ENV.get_template(name).render(**ctx),
-                        headers={"Cache-Control": "public, max-age=0, s-maxage=30, stale-while-revalidate=60"})
+                        headers={"Cache-Control": CACHE_PAGE})
 
 
 def _common(s) -> dict:

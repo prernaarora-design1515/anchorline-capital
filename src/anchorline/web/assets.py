@@ -318,4 +318,14 @@ if(btn)btn.addEventListener('click',function(){open?end():start()});
 addEventListener('keydown',function(e){if(!open)return;if(e.key==='Escape')end();else if(e.key==='ArrowRight'&&i<steps.length-1)show(i+1);else if(e.key==='ArrowLeft'&&i>0)show(i-1)});
 addEventListener('resize',place);addEventListener('scroll',place,{passive:true});
 })();
+/* faster tab switches: Chrome/Edge prerender a page on hover (speculation rules in the page);
+   other browsers get a prefetch on hover or touch, so the click is served from cache */
+(function(){
+if(window.HTMLScriptElement&&HTMLScriptElement.supports&&HTMLScriptElement.supports('speculationrules'))return;
+var done={};
+function pre(a){var h=a.getAttribute('href');if(!h||h.charAt(0)!=='/'||done[h]||h===location.pathname)return;
+done[h]=1;var l=document.createElement('link');l.rel='prefetch';l.href=h;document.head.appendChild(l)}
+document.addEventListener('mouseover',function(e){var a=e.target.closest&&e.target.closest('a[href^="/"]');if(a)pre(a)},{passive:true});
+document.addEventListener('touchstart',function(e){var a=e.target.closest&&e.target.closest('a[href^="/"]');if(a)pre(a)},{passive:true});
+})();
 """

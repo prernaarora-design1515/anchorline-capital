@@ -299,3 +299,16 @@ def test_home_hero_is_short_with_key_figures(client):
     assert len(lead.split()) <= 25
     for k in ("portfolio value", "return since start", "trades completed, target 20"):
         assert k in hero
+
+
+def test_pages_are_fast_to_switch_cached_and_served_next_to_the_database(client):
+    import json
+    from pathlib import Path
+
+    c = client(populated())
+    r = c.get("/founder")
+    assert "stale-while-revalidate=300" in r.headers["cache-control"] and "s-maxage=30" in r.headers["cache-control"]
+    assert 'type="speculationrules"' in r.text and "prefetch" in r.text  # prerender/prefetch on hover
+    assert c.get("/health").headers["cache-control"] == "no-store"  # health is always live
+    cfg = json.loads((Path(__file__).parents[1] / "vercel.json").read_text(encoding="utf-8"))
+    assert cfg["regions"] == ["sin1"]  # Neon is in ap-southeast-1 (Singapore); one region is allowed on Hobby

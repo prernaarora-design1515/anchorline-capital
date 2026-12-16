@@ -58,6 +58,7 @@ emails a daily report and explains every trade.</p>
 <div class="fine"><span>Read-only view of the pilot's database. Times shown in IST and US Eastern.</span><span>Simulated money only. Not investment advice.</span></div>
 </div></footer>
 <script>{% raw %}""" + JS + """{% endraw %}</script>
+<script type="speculationrules">{"prerender":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 </body></html>"""
 
 INDEX = """{% extends "base" %}{% block body %}
