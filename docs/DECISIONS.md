@@ -146,3 +146,14 @@ answered 503/504 ("overloaded") to ~95% of calls; only 3 decision calls succeede
   The old project could scale up, which is how it burned through 100 CU-hours in about a week.
   (2) After 19 Dec (UTC) nothing ticks: the GitHub loop step skips itself and the PC `worker`/`supervise`
   commands exit at once, so the database can scale to zero. The dashboard keeps reading on demand.
+
+## 2026-12-19: trading extended to 23 Dec at the owner's request
+- The graded window was 14-18 Dec; the assessment may happen later, so the owner asked that the system keep
+  trading rather than stop. All rules are unchanged except the final day: policy version 2 (origin operator)
+  sets `final_day` = 23 Dec, the last full session before Christmas (24 Dec closes 13:00 ET, before the
+  15:30 ET flatten; 25 Dec is a holiday). The 14-18 Dec record is untouched: 6 completed trades, all
+  positions flat at the 18 Dec close, equity $101,184.19 (+1.18%).
+- Workers run until 25 Dec (UTC) for the final report, then stop so the free database can sleep. The code
+  default stays 18 Dec (tests and the replay use it); the live policy row is what the worker obeys.
+- The PC backup task stays disabled: on 18 Dec its unstable internet left ticks half-finished while it held
+  the lease. GitHub Actions runs alone.

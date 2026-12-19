@@ -71,7 +71,7 @@ def template_summary(f: dict) -> str:
 def render(f: dict, summary: str, summary_source: str) -> str:
     L: list[str] = []
     a = f.get("account")
-    title = "FINAL WRAP-UP (pilot ends 18 Dec)" if f["kind"] == "wrapup" else "DAILY REPORT"
+    title = f"FINAL WRAP-UP (pilot ends {f['final_day']})" if f["kind"] == "wrapup" else "DAILY REPORT"
     L += [f"ANCHORLINE CAPITAL - {title} - {f['report_date']}",
           f"Covers {when(f['window_start'])}  to  {when(f['window_end'])}  (IST / US Eastern)",
           "Paper trading account only. Figures come from the database and the Alpaca paper account.", "",

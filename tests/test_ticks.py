@@ -212,7 +212,7 @@ def test_workflow_chains_itself_and_never_depends_on_cron_alone():
     y = (Path(__file__).parents[1] / ".github" / "workflows" / "tick.yml").read_text(encoding="utf-8")
     assert "gh workflow run tick.yml" in y and "actions: write" in y
     # After the pilot the loop must not run, or the free database never sleeps (17 Dec quota incident).
-    assert y.count("-le 20261219") >= 2 and "Pilot over: no ticks" in y
+    assert y.count("-le 20261225") >= 2 and "Pilot over: no ticks" in y
     assert "cancel-in-progress: false" in y and "group: anchorline-tick" in y
     assert "anchorline.cli loop --minutes 330" in y and "timeout-minutes: 350" in y
     assert y.index("Queue the next run") < y.index("Tick loop")  # successor queued before the long loop starts
@@ -230,8 +230,8 @@ def test_nothing_keeps_the_free_database_awake_after_the_pilot():
     from anchorline.scheduler.worker import pilot_over
 
     assert not pilot_over(datetime(2026, 12, 18, 21, 0, tzinfo=timezone.utc))
-    assert not pilot_over(datetime(2026, 12, 19, 23, 59, tzinfo=timezone.utc))
-    assert pilot_over(datetime(2026, 12, 20, 0, 0, tzinfo=timezone.utc))
+    assert not pilot_over(datetime(2026, 12, 25, 23, 59, tzinfo=timezone.utc))
+    assert pilot_over(datetime(2026, 12, 26, 0, 0, tzinfo=timezone.utc))
 
     import anchorline.scheduler.worker as w
     orig = w.pilot_over

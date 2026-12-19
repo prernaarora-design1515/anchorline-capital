@@ -50,7 +50,7 @@ emails a daily report and explains every trade.</p>
 <div><dt>Submitted on</dt><dd>{{ submission.on }} (IST)</dd></div>
 {% else %}<div><dt>Prepared by</dt><dd>""" + SUBMITTED_BY + """</dd></div>
 <div><dt>Submission</dt><dd>Due 16 December 2026 (IST)</dd></div>
-{% endif %}<div><dt>Assessment window</dt><dd>14 to 18 December 2026<br><span class="mut">US market hours, 20:00 to 02:30 IST</span></dd></div>
+{% endif %}<div><dt>Assessment window</dt><dd>14 to 18 December 2026, trading extended to 23 December<br><span class="mut">US market hours, 20:00 to 02:30 IST</span></dd></div>
 <div><dt>Account</dt><dd>Alpaca paper trading, $100,000 simulated</dd></div>
 <div><dt>Source code</dt><dd><a href=\"""" + REPO_URL + """\" rel="noopener noreferrer" target="_blank">GitHub repository &#8599;</a></dd></div>
 <div><dt>Live dashboard</dt><dd>This site, read-only, no login</dd></div>
@@ -69,7 +69,7 @@ INDEX = """{% extends "base" %}{% block body %}
 <g class="float"><path d="M100 8c6 52 40 86 92 92-52 6-86 40-92 92-6-52-40-86-92-92 52-6 86-40 92-92z" fill="url(#gl)"/>
 <path d="M100 8c6 52 40 86 92 92-52 6-86 40-92 92-6-52-40-86-92-92 52-6 86-40 92-92z" fill="none" stroke="url(#gl2)" stroke-width="1.5"/>
 <path d="M100 62c3 20 18 35 38 38-20 3-35 18-38 38-3-20-18-35-38-38 20-3 35-18 38-38z" fill="#000" fill-opacity=".55"/></g></svg></div>
-<p class="eyebrow">Paper-trading pilot &middot; 14 to 18 December 2026</p>
+<p class="eyebrow">Paper-trading pilot &middot; 14 to 23 December 2026</p>
 <h1>Trades only on news it can <span class="g">prove</span>.</h1>
 <p class="lead">A $100,000 simulated account that buys on specific, linkable news and sells within three trading days.</p>
 <div class="cta"><a class="btn" href="/evaluate" data-tour="Assessing this assignment? Start here: every requirement with its live status and evidence."><span data-roll>Evaluate the pilot</span><span class="arr" aria-hidden="true">&#8599;</span></a>
@@ -145,10 +145,10 @@ FAMILY = """{% extends "base" %}{% block body %}
 <section data-tour="The latest buys and sells, each with the reason in plain words.">
 <h2>Recently</h2>
 {% if activity %}<ul>{% for a in activity %}<li>{{ a.at|when_short }}: <b>{{ a.what }}</b>{% if a.why %} ({{ a.why }}){% endif %}</li>{% endfor %}</ul>
-{% else %}<p class="empty">No trades yet. The pilot trades from 14 to 18 December 2026; every position is sold within 3 trading days.</p>{% endif %}
+{% else %}<p class="empty">No trades yet. The pilot trades from 14 to 23 December 2026; every position is sold within 3 trading days.</p>{% endif %}
 </section>
 <p class="mut">The fund buys a stock only after specific news about it, keeps any one stock to at most 10% of the
-fund, always keeps at least 10% in cash, and sells everything by the close on 18 December.</p>
+fund, always keeps at least 10% in cash, and sells everything by the close on 23 December.</p>
 {% endblock %}"""
 
 OPERATOR = """{% extends "base" %}{% block body %}
@@ -256,7 +256,7 @@ EVALUATE = """{% extends "base" %}{% block body %}
 <h1>How to evaluate this pilot</h1>
 <p class="lead">Anchorline Capital reads public US market news and SEC filings, buys a stock only when a specific
 news event supports it, sells within 3 trading days, and runs by itself on an Alpaca paper account
-($100,000 simulated) from 14 to 18 December 2026. An AI model only proposes; fixed rules in code approve, resize or reject every order.</p>
+($100,000 simulated) from 14 to 18 December 2026, extended to 23 December. An AI model only proposes; fixed rules in code approve, resize or reject every order.</p>
 <section data-tour="Each requirement from the brief, its live status, and where the evidence is.">
 <h2>Requirements checklist</h2>
 <div class="tw"><table><tr><th>Requirement</th><th>Status</th><th>Evidence</th></tr>

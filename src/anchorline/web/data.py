@@ -470,12 +470,12 @@ def evaluate(s: Session, acct: dict[str, Any], start: float, now: datetime | Non
          "-" if cash is None else f"Cash now {cash / eq:.0%} of equity", "Cash, not margin, is checked, counting open buy orders.", "/founder"),
         ("Long only: no shorting, margin, options or crypto", "Enforced",
          "Only US stocks are bought; sells never exceed shares held.", "/operator"),
-        ("At least 20 completed trades by 18 Dec (never forced)", f"{len(closed)} of 20",
+        ("At least 20 completed trades by the final day (never forced)", f"{len(closed)} of 20",
          "Completed = opened and closed.", "/operator"),
         ("Every trade has a stored reason: headline, source, URL, time, thesis, planned exit",
          "No trades yet" if not n else f"{len(reasoned)} of {n} complete", "Operator page, Trades", "/operator"),
-        ("All positions closed before the final close on 18 Dec", "Scheduled" if now.date().isoformat() < "2026-12-19" else
-         ("Done" if not pos else f"{len(pos)} still open"), "New entries stop at 12:00 ET on 18 Dec; everything is sold from 15:30 ET.", "/founder"),
+        ("All positions closed before the final close on the final day (23 Dec)", "Scheduled" if now.date().isoformat() < "2026-12-24" else
+         ("Done" if not pos else f"{len(pos)} still open"), "New entries stop at 12:00 ET on 23 Dec; everything is sold from 15:30 ET.", "/founder"),
         ("No human input; recovers after a crash or restart",
          "Running" if lv["worker_ok"] else "Worker quiet", f"Runs every 2 minutes in market hours on GitHub Actions, independent of any PC; last run {lv['last_tick_at'] or '-'} UTC.", "/health"),
         ("Daily email report", f"{reports} sent", "Sent about 19:00 IST each trading day, including quiet days.", "/operator"),

@@ -112,9 +112,9 @@ def run_tick(settings: WorkerSettings, *, runner: str = "tick", live: Any = None
 
 
 # After the pilot nothing may keep the free database awake: Neon's free plan has 100 compute-hours a month and a
-# worker that never stops used them all up on 17 Dec 2026. All positions are closed by 18 Dec (rule 9); the
-# last day leaves room for the final report. The dashboard still reads the database on demand.
-PILOT_LAST_WORKER_DAY_UTC = date(2026, 12, 19)
+# worker that never stops used them all up on 17 Dec 2026. All positions are closed by the final day (23 Dec,
+# extended from 18 Dec); the last days leave room for the final report. The dashboard still reads the database on demand.
+PILOT_LAST_WORKER_DAY_UTC = date(2026, 12, 25)
 
 
 def pilot_over(now=None) -> bool:
