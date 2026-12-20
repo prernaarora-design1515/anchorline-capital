@@ -277,7 +277,8 @@ def test_ticker_shows_market_countdown_account_positions_and_news(client):
             hb = Heartbeat(component="worker", last_beat_at=NOW, details={})
             s.add(hb)
         opens = NOW + timedelta(hours=2)
-        hb.details = {**(hb.details or {}), "sessions": [[opens.isoformat(), (opens + timedelta(hours=6, minutes=30)).isoformat()]]}
+        hb.details = {**(hb.details or {}), "sessions": [[o.isoformat(), (o + timedelta(hours=6, minutes=30)).isoformat()]
+                                                    for o in (opens, opens + timedelta(days=1))]}
         s.commit()
         c = {"acct": data.account(s, 100_000.0), "n_done": 3}
         c["open"] = data.open_positions(s, c["acct"])

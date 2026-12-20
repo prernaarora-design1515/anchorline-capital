@@ -122,9 +122,9 @@ code{font-family:var(--mono);font-size:.86em;background:var(--card2);border:1px 
 @keyframes float{50%{transform:translateY(-14px) rotate(6deg)}}
 @keyframes breathe{50%{transform:scale(1.08);opacity:.8}}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:clamp(2.5rem,6vh,4rem);border-top:1px solid var(--line);position:relative;z-index:1}
-.stat{padding:1.2rem 1.2rem .4rem 0;border-right:1px solid var(--line)}
+.stat{padding:1.2rem 1.2rem .4rem 0;border-right:1px solid var(--line);min-width:0;container-type:inline-size}
 .stat+.stat{padding-left:1.2rem}.stat:last-child{border-right:0}
-.stat .v{font-size:clamp(1.8rem,3.6vw,2.8rem);font-weight:300;letter-spacing:-.04em;line-height:1.1;font-variant-numeric:tabular-nums}
+.stat .v{font-size:clamp(1.8rem,3.6vw,2.8rem);font-size:min(clamp(1.2rem,3.6vw,2.8rem),15cqi);white-space:nowrap;font-weight:300;letter-spacing:-.04em;line-height:1.1;font-variant-numeric:tabular-nums}
 .stat .k{color:var(--dim);font-size:.88rem;margin-top:.35rem;line-height:1.35}
 
 /* statement: words light up as it scrolls through */
@@ -142,10 +142,10 @@ background:radial-gradient(420px circle at var(--mx,50%) var(--my,0%),var(--glow
 .tile:hover,.card:hover{border-color:color-mix(in srgb,var(--ink) 22%,transparent);background:var(--card2)}
 .tile:hover::after,.card:hover::after{opacity:1}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.7rem}
-.tile{padding:1.05rem 1.15rem 1.1rem}
+.tile{padding:1.05rem 1.15rem 1.1rem;min-width:0;container-type:inline-size}
 .tile .k{font-size:.82rem;color:var(--dim);line-height:1.4}
 .tile .k+.k,.tile .v+.k{font-size:.8rem;margin-top:.25rem}
-.tile .v{font-size:clamp(1.5rem,2.4vw,1.9rem);font-weight:300;letter-spacing:-.035em;margin-top:.3rem;font-variant-numeric:tabular-nums;line-height:1.15}
+.tile .v{font-size:clamp(1.5rem,2.4vw,1.9rem);font-size:min(clamp(1.1rem,2.4vw,1.9rem),14cqi);white-space:nowrap;font-weight:300;letter-spacing:-.035em;margin-top:.3rem;font-variant-numeric:tabular-nums;line-height:1.15}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:.7rem}
 .card{display:flex;flex-direction:column;gap:.5rem;padding:1.4rem 1.4rem 1.2rem;color:var(--dim);text-decoration:none;min-height:13rem;overflow:hidden}
 .card .no{font-size:.8rem;color:var(--faint);font-variant-numeric:tabular-nums}
